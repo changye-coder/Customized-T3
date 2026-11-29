@@ -38,6 +38,15 @@ let crashReportsSending = false;
 
 export const crashReportsEnabled = () => crashReportsSending;
 
+export function reportCrashError(error: unknown): void {
+  if (!crashReportingAvailable || !crashReportsSending) return;
+  void loadObserveApi().then((observe) => {
+    if (crashReportsSending) {
+      observe?.reportError(error);
+    }
+  });
+}
+
 // React Native tracks unhandled rejections only in development, for LogBox; Observe has no hook.
 // Only register when crash reporting is available in this build; direct-only builds never load Observe.
 if (crashReportingAvailable && typeof __DEV__ !== "undefined" && !__DEV__) {
@@ -45,12 +54,7 @@ if (crashReportingAvailable && typeof __DEV__ !== "undefined" && !__DEV__) {
   hermes?.enablePromiseRejectionTracker?.({
     allRejections: true,
     onUnhandled: (_id, rejection) => {
-      if (!crashReportsSending) return;
-      void loadObserveApi().then((observe) => {
-        if (crashReportsSending) {
-          observe?.reportError(rejection);
-        }
-      });
+      reportCrashError(rejection);
     },
   });
 }

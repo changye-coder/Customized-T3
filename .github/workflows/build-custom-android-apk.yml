@@ -162,6 +162,10 @@ jobs:
       - name: Verify clean prebuild manifest & config
         working-directory: apps/mobile
         run: |
+          if grep -rnE '(^|[[:space:]])(import[[:space:]].*from[[:space:]]+["'\'']expo-observe["'\'']|require\(["'\'']expo-observe["'\'']\))' src/ 2>/dev/null; then
+            echo "::error::Static expo-observe import found in apps/mobile/src/ — direct-only builds exclude ExpoObserve native module and would crash on startup!"
+            exit 1
+          fi
           if grep -rnE "api\.axiom\.co|u\.expo\.dev|observe\.invalid|app\.t3\.codes|relay\.t3\.codes" android/app/src/main/AndroidManifest.xml android/app/src/main/res/ 2>/dev/null; then
             echo "::error::Unexpected cloud/telemetry/OTA URL found in generated Android manifest or resources!"
             exit 1
