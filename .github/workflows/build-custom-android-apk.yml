@@ -1,0 +1,236 @@
+name: Build Custom Clean Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      abi:
+        description: Android ABI (arm64-v8a covers almost all modern Android phones)
+        required: true
+        default: arm64-v8a
+        type: choice
+        options:
+          - arm64-v8a
+          - armeabi-v7a,arm64-v8a
+      android_package:
+        description: Distinct Android applicationId for this custom fork
+        required: false
+        default: com.t3tools.t3code.custom
+        type: string
+      create_release:
+        description: Also attach the APK to a new GitHub Release
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    name: Build Clean Android APK (${{ inputs.abi }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      APP_VARIANT: production
+      T3CODE_MOBILE_DIRECT_ONLY: "1"
+      T3CODE_ANDROID_PACKAGE: ${{ inputs.android_package || 'com.t3tools.t3code.custom' }}
+      MOBILE_VERSION_POLICY: appVersion
+      T3CODE_MOBILE_UPDATES_ENABLED: "0"
+      T3CODE_TELEMETRY_ENABLED: "false"
+      T3CODE_OTEL_SDK_DISABLED: "true"
+      DO_NOT_TRACK: "1"
+      EXPO_NO_GIT_STATUS: "1"
+      EXPO_NO_TELEMETRY: "1"
+      CI: "1"
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/mobile...
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Provision Android NDK & CMake
+        run: |
+          echo "ANDROID_SDK_ROOT=${ANDROID_HOME}" >> "$GITHUB_ENV"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "ndk;27.1.12297006" "cmake;3.22.1"
+
+      - name: Configure Gradle cache & memory
+        run: |
+          mkdir -p "$HOME/.gradle"
+          printf 'org.gradle.caching=true\norg.gradle.daemon=false\norg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m\n' > "$HOME/.gradle/gradle.properties"
+
+      - name: Exclude expo-observe from Android autolinking (direct-only build)
+        working-directory: apps/mobile
+        run: |
+          node --input-type=commonjs -e '
+            const fs = require("fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.expo = pkg.expo ?? {};
+            pkg.expo.autolinking = pkg.expo.autolinking ?? {};
+            pkg.expo.autolinking.android = pkg.expo.autolinking.android ?? {};
+            const exclude = new Set(pkg.expo.autolinking.android.exclude ?? []);
+            exclude.add("expo-observe");
+            pkg.expo.autolinking.android.exclude = [...exclude];
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+          '
+
+      - name: Expo Prebuild (Android)
+        working-directory: apps/mobile
+        run: vp exec expo prebuild --clean --platform android --no-install
+
+      - name: Configure private release signing (never Expo debug.keystore)
+        working-directory: apps/mobile/android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_PATH="$PWD/app/custom-release.keystore"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            KS_PASS="$ANDROID_KEYSTORE_PASSWORD"
+            KEY_ALIAS="${ANDROID_KEY_ALIAS:-t3code-clean}"
+            KEY_PASS="${ANDROID_KEY_PASSWORD:-$KS_PASS}"
+            echo "Using persistent private keystore from GitHub Secrets (alias: $KEY_ALIAS)."
+          else
+            KS_PASS="$(openssl rand -hex 24)"
+            KEY_ALIAS="t3code-clean"
+            KEY_PASS="$KS_PASS"
+            keytool -genkeypair -v -storetype PKCS12 \
+              -keystore "$KEYSTORE_PATH" \
+              -alias "$KEY_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$KEY_PASS" \
+              -dname "CN=T3 Code Clean Custom, O=Personal, C=US"
+            echo "::notice::Generated ephemeral private release keystore (not Expo debug.keystore). For seamless in-place APK upgrades across future builds, configure ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD repository secrets."
+          fi
+
+          {
+            echo "CUSTOM_RELEASE_STORE_FILE=custom-release.keystore"
+            echo "CUSTOM_RELEASE_STORE_PASSWORD=$KS_PASS"
+            echo "CUSTOM_RELEASE_KEY_ALIAS=$KEY_ALIAS"
+            echo "CUSTOM_RELEASE_KEY_PASSWORD=$KEY_PASS"
+          } >> gradle.properties
+
+          node --input-type=commonjs -e '
+            const fs = require("fs");
+            const file = "app/build.gradle";
+            let src = fs.readFileSync(file, "utf8");
+            const releaseSigning = [
+              "",
+              "        release {",
+              "            storeFile file(project.property(\"CUSTOM_RELEASE_STORE_FILE\"))",
+              "            storePassword project.property(\"CUSTOM_RELEASE_STORE_PASSWORD\")",
+              "            keyAlias project.property(\"CUSTOM_RELEASE_KEY_ALIAS\")",
+              "            keyPassword project.property(\"CUSTOM_RELEASE_KEY_PASSWORD\")",
+              "        }",
+            ].join("\n");
+            if (!src.includes("signingConfigs {")) {
+              throw new Error("Expected signingConfigs block in app/build.gradle");
+            }
+            src = src.replace("signingConfigs {", "signingConfigs {" + releaseSigning);
+            const releaseBlock = /buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?signingConfig\s+signingConfigs\.debug/;
+            if (!releaseBlock.test(src)) {
+              throw new Error("Expected release buildType using signingConfigs.debug in app/build.gradle");
+            }
+            src = src.replace(releaseBlock, (m) => m.replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.release"));
+            fs.writeFileSync(file, src);
+          '
+
+      - name: Verify clean prebuild manifest & config
+        working-directory: apps/mobile
+        run: |
+          if grep -rnE "api\.axiom\.co|u\.expo\.dev|observe\.invalid|app\.t3\.codes|relay\.t3\.codes" android/app/src/main/AndroidManifest.xml android/app/src/main/res/ 2>/dev/null; then
+            echo "::error::Unexpected cloud/telemetry/OTA URL found in generated Android manifest or resources!"
+            exit 1
+          fi
+          if grep -q "EXPO_UPDATES_ENABLED" android/app/src/main/AndroidManifest.xml && ! grep -q 'android:name="expo.modules.updates.ENABLED" android:value="false"' android/app/src/main/AndroidManifest.xml; then
+            echo "::error::Expo Updates is not disabled in AndroidManifest.xml!"
+            exit 1
+          fi
+
+      - name: Assemble Release APK
+        working-directory: apps/mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease \
+            -x lintVitalAnalyzeRelease \
+            -x lintVitalRelease \
+            -PreactNativeArchitectures="${{ inputs.abi }}"
+
+      - name: Verify APK signature, ABIs, and absence of Observe/telemetry endpoints
+        id: apk
+        run: |
+          SRC="apps/mobile/android/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$SRC" ]; then
+            echo "::error::APK not found at $SRC"
+            exit 1
+          fi
+
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
+          CERT_INFO="$("$APKSIGNER" verify --print-certs "$SRC")"
+          echo "$CERT_INFO"
+          if echo "$CERT_INFO" | grep -qi "Android Debug"; then
+            echo "::error::APK is signed with Android Debug key!"
+            exit 1
+          fi
+
+          # Check packaged ABIs
+          echo "Packaged native ABIs:"
+          unzip -l "$SRC" | awk '/lib\/[^/]+\// {split($4,a,"/"); print a[2]}' | sort -u
+
+          # Check embedded app.config / strings inside APK
+          UNPACK="$RUNNER_TEMP/apk-inspect"
+          rm -rf "$UNPACK"
+          unzip -q "$SRC" -d "$UNPACK"
+          if grep -rnE "api\.axiom\.co|u\.expo\.dev|observe\.invalid" "$UNPACK/assets" 2>/dev/null; then
+            echo "::error::Unexpected telemetry/OTA URL found inside packaged APK assets!"
+            exit 1
+          fi
+          if grep -q "expo/modules/observe/ObserveModule" "$UNPACK"/classes*.dex 2>/dev/null; then
+            echo "::error::expo-observe native ObserveModule was unexpectedly linked into APK!"
+            exit 1
+          fi
+
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          ABI_TAG="$(echo '${{ inputs.abi }}' | tr ',' '-')"
+          OUT="T3-Code-Clean-Android-${ABI_TAG}-${SHORT_SHA}.apk"
+          cp "$SRC" "$OUT"
+          ls -lh "$OUT"
+          echo "apk_file=$OUT" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.apk_file }}
+          path: ${{ steps.apk.outputs.apk_file }}
+          retention-days: 30
+
+      - name: Publish GitHub Release (optional)
+        if: ${{ inputs.create_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="android-clean-$(date -u +%Y%m%d)-r${{ github.run_number }}-${{ steps.apk.outputs.short_sha }}"
+          gh release create "$TAG" "${{ steps.apk.outputs.apk_file }}" \
+            --target "${{ github.sha }}" \
+            --title "T3 Code Clean Android APK ($TAG)" \
+            --notes "Custom privacy-hardened direct-only Android APK built from commit \`${{ github.sha }}\`: distinct package ID (\`${{ env.T3CODE_ANDROID_PACKAGE }}\`), private release key signed, expo-observe excluded from native autolinking, default-off crash reports & connection traces & analytics identifiers, no Axiom/OTA endpoints, Tailscale/LAN direct connection ready."

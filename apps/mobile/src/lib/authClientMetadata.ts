@@ -2,9 +2,15 @@ import type { AuthClientPresentationMetadata } from "@t3tools/contracts";
 import * as Device from "expo-device";
 import { Platform } from "react-native";
 
-export function authClientMetadata(appVersion?: string): AuthClientPresentationMetadata {
-  const osMajorVersion = Number.parseInt(Device.osVersion?.split(".")[0] ?? "", 10);
-  const deviceModel = Device.modelName?.trim();
+export function authClientMetadata(
+  appVersion?: string,
+  options?: { readonly includeAnalyticsDimensions?: boolean },
+): AuthClientPresentationMetadata {
+  const includeAnalyticsDimensions = options?.includeAnalyticsDimensions === true;
+  const osMajorVersion = includeAnalyticsDimensions
+    ? Number.parseInt(Device.osVersion?.split(".")[0] ?? "", 10)
+    : Number.NaN;
+  const deviceModel = includeAnalyticsDimensions ? Device.modelName?.trim() : undefined;
 
   return {
     // oxlint-disable-next-line t3code/no-untranslated-copy -- product name

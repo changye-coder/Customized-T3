@@ -19,6 +19,7 @@ import Constants from "expo-constants";
 import * as Network from "expo-network";
 import { AppState } from "react-native";
 
+import { connectionTracesEnabled } from "../features/observability/diagnosticsSetting";
 import { authClientMetadata } from "../lib/authClientMetadata";
 import * as Runtime from "../lib/runtime";
 import * as MobileStorage from "../persistence/mobile-storage";
@@ -190,9 +191,13 @@ const layerCapabilities = Layer.effectContext(
           bearerToken: Effect.succeedNone,
         }),
       ),
-      // The relay device id already persists in secure storage; analytics only sends its hash.
       Context.add(ClientCapabilities.AnalyticsDevice, {
-        id: storage.loadOrCreateAgentAwarenessDeviceId.pipe(Effect.option),
+        enabled: Effect.sync(connectionTracesEnabled),
+        id: Effect.suspend(() =>
+          connectionTracesEnabled()
+            ? storage.loadOrCreateAnalyticsDeviceId.pipe(Effect.option)
+            : Effect.succeedNone,
+        ),
       }),
       Context.add(
         ClientCapabilities.RelayDeviceIdentity,
