@@ -2031,7 +2031,7 @@ export default function ChatView(props: ChatViewProps) {
         threadId: activeThreadId,
         message: { messageId: newMessageId(), role: "user", text, attachments: [] },
         runtimeMode,
-        interactionMode: DEFAULT_INTERACTION_MODE,
+        interactionMode: activeThread?.interactionMode ?? DEFAULT_INTERACTION_MODE,
         dispatchMode: "queue",
       },
     });

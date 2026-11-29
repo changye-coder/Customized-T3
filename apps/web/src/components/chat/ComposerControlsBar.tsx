@@ -3,9 +3,10 @@ import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
-import { CircleAlertIcon } from "lucide-react";
+import { CircleAlertIcon, Code2Icon, ListTodoIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
-import { ComposerControl } from "./ComposerControl";
+import { ComposerControl, ComposerControlIcon } from "./ComposerControl";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   ComposerFooterModeControls,
   ComposerModelPicker,
@@ -16,6 +17,7 @@ import {
   type ModelSelection,
   type ProviderDriverKind,
   type ProviderInstanceId,
+  type ProviderInteractionMode,
   type RuntimeMode,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -31,6 +33,66 @@ import {
 } from "./ComposerModelEffort";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
+
+export function ComposerInteractionModeControl(props: {
+  interactionMode: ProviderInteractionMode;
+  size: "sm" | "xs";
+  onChange: (mode: ProviderInteractionMode) => void;
+}) {
+  const gt = useGT();
+  const modes = [
+    {
+      value: "default" as const,
+      label: gt("Build"),
+      accessibleName: gt("Build mode"),
+      description: gt("The agent can act within the selected permissions."),
+      icon: Code2Icon,
+    },
+    {
+      value: "plan" as const,
+      label: gt("Plan"),
+      accessibleName: gt("Plan mode"),
+      description: gt("The agent drafts a plan before making changes."),
+      icon: ListTodoIcon,
+    },
+  ];
+  return (
+    <div
+      role="group"
+      aria-label={gt("Interaction mode")}
+      className="inline-flex h-7 shrink-0 items-center rounded-(--control-radius) bg-input/40 p-0.5"
+    >
+      {modes.map((mode) => {
+        const Icon = mode.icon;
+        const selected = props.interactionMode === mode.value;
+        return (
+          <Tooltip key={mode.value}>
+            <TooltipTrigger
+              render={
+                <ComposerControl
+                  size={props.size}
+                  className={cn(
+                    "rounded-sm px-1.5",
+                    selected
+                      ? "border-primary/35 bg-primary/12 text-foreground shadow-xs [&_svg]:text-primary"
+                      : "text-muted-foreground [&_svg]:text-muted-foreground",
+                  )}
+                  aria-label={mode.accessibleName}
+                  aria-pressed={selected}
+                  onClick={() => props.onChange(mode.value)}
+                />
+              }
+            >
+              <ComposerControlIcon icon={Icon} size={props.size} />
+              <span data-composer-control-label>{mode.label}</span>
+            </TooltipTrigger>
+            <TooltipPopup side="top">{mode.description}</TooltipPopup>
+          </Tooltip>
+        );
+      })}
+    </div>
+  );
+}
 
 /**
  * The composer footer controls: the model picker (which also holds effort, speed and
@@ -50,6 +112,9 @@ export function ComposerControlsBar(props: {
   selectedInstanceId: ProviderInstanceId;
   selectedModel: string;
   selectedProviderModels: ServerProvider["models"];
+  showInteractionModeToggle: boolean;
+  interactionMode: ProviderInteractionMode;
+  onInteractionModeChange: (mode: ProviderInteractionMode) => void;
   composerModelOptions: ReturnType<typeof useComposerProviderModel>["composerModelOptions"];
   reportedModelSelection: ChatComposerProps["reportedModelSelection"];
   promptUltrathink: PromptUltrathink;
@@ -97,6 +162,9 @@ export function ComposerControlsBar(props: {
     selectedInstanceId,
     selectedModel,
     selectedProviderModels,
+    showInteractionModeToggle,
+    interactionMode,
+    onInteractionModeChange,
     composerModelOptions,
     reportedModelSelection,
     promptUltrathink,
@@ -266,6 +334,13 @@ export function ComposerControlsBar(props: {
   ) : (
     <>
       {composerModelPicker}
+      {showInteractionModeToggle ? (
+        <ComposerInteractionModeControl
+          interactionMode={interactionMode}
+          size={controlSize}
+          onChange={onInteractionModeChange}
+        />
+      ) : null}
 
       <>
         {restingBlockDefs.map((def, index) => {

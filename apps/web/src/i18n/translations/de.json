@@ -12798,5 +12798,11 @@
     ")"
   ],
   "33d18dda74f6d7b3": "Auto-Merge für Stack abbrechen",
-  "012c67c7f1a99e33": "Auto-Merge für Stack"
+  "012c67c7f1a99e33": "Auto-Merge für Stack",
+  "f0bd4d6432e38688": "Build-Modus",
+  "7744d2e0b438a2ab": "Der Agent kann im Rahmen der ausgewählten Berechtigungen handeln.",
+  "67733c48eaaec73a": "Plan",
+  "1ef0ccbe5aa656ac": "Planungsmodus",
+  "fe096001239c1817": "Der Agent erstellt einen Plan, bevor er Änderungen vornimmt.",
+  "ffb03f7e9c3d11ad": "Interaktionsmodus"
 }

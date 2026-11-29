@@ -1,6 +1,7 @@
 import {
   ProviderDriverKind,
   ProviderInstanceId,
+  type ProviderInteractionMode,
   type ProviderOptionSelection,
   type ServerProviderModel,
 } from "@t3tools/contracts";
@@ -11,6 +12,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { ComposerEffortColumn, describeComposerEffort } from "./ComposerModelEffort";
+import { ComposerInteractionModeControl } from "./ComposerControlsBar";
 import type { TraitsSelectionInput } from "./TraitsPicker";
 
 // Shaped like Devin over ACP: its session mode comes first, and its reasoning id is its own.
@@ -86,6 +88,31 @@ function Column() {
     </>
   );
 }
+
+function InteractionModeControl() {
+  const [mode, setMode] = useState<ProviderInteractionMode>("default");
+  return <ComposerInteractionModeControl interactionMode={mode} size="sm" onChange={setMode} />;
+}
+
+it("switches explicitly between Build and Plan modes", async () => {
+  await using screen = await render(<InteractionModeControl />, { router: false });
+  const build = screen.getByRole("button", { name: "Build mode" });
+  const plan = screen.getByRole("button", { name: "Plan mode" });
+  await expect.element(build).toHaveAttribute("aria-pressed", "true");
+  await expect.element(plan).toHaveAttribute("aria-pressed", "false");
+  await expect.element(build).toHaveClass(/border-primary\/35/);
+  await expect.element(build).toHaveClass(/bg-primary\/12/);
+  await expect.element(plan).toHaveClass(/text-muted-foreground/);
+  await userEvent.click(plan);
+  await expect.element(plan).toHaveAttribute("aria-pressed", "true");
+  await expect.element(build).toHaveAttribute("aria-pressed", "false");
+  await expect.element(plan).toHaveClass(/border-primary\/35/);
+  await expect.element(plan).toHaveClass(/bg-primary\/12/);
+  await expect.element(build).toHaveClass(/text-muted-foreground/);
+  await userEvent.click(build);
+  await expect.element(build).toHaveAttribute("aria-pressed", "true");
+  await expect.element(plan).toHaveAttribute("aria-pressed", "false");
+});
 
 it("draws an agent's reasoning as bars and keeps its mode out of the levels", async () => {
   await using screen = await render(<Column />, { router: false }); // no routes involved

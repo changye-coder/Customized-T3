@@ -12798,5 +12798,11 @@
     ")"
   ],
   "33d18dda74f6d7b3": "Cancelar merge automático da pilha",
-  "012c67c7f1a99e33": "Merge automático da pilha"
+  "012c67c7f1a99e33": "Merge automático da pilha",
+  "f0bd4d6432e38688": "Modo de implementação",
+  "7744d2e0b438a2ab": "O agente pode agir dentro das permissões selecionadas.",
+  "67733c48eaaec73a": "Plano",
+  "1ef0ccbe5aa656ac": "Modo de planejamento",
+  "fe096001239c1817": "O agente elabora um plano antes de fazer alterações.",
+  "ffb03f7e9c3d11ad": "Modo de interação"
 }

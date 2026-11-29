@@ -15,10 +15,13 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import {
   applyAntigravityAcpModelSelection,
-  antigravityClientInfo,
   antigravityPermissionDisposition,
+  antigravityPlanModeAvailable,
+  antigravityPlanModeAvailability,
+  antigravityServesT3Code,
   antigravitySessionMeta,
   antigravitySessionMode,
+  antigravitySupportsPlanMode,
   buildAntigravityPrompt,
 } from "./AntigravityAcpSupport.ts";
 
@@ -58,35 +61,36 @@ function makeModelRuntime(
   };
 }
 
-describe("Antigravity release gates", () => {
+describe("antigravityServesT3Code", () => {
+  // The model manifest accepts the same `v` and `agy_acp_server_` prefixes.
   it.each([
-    { version: "1.5.0", ownName: false, advertisedAppend: false },
-    { version: "1.5.1", ownName: true, advertisedAppend: false },
-    { version: "1.5.7", ownName: true, advertisedAppend: true },
-    { version: undefined, ownName: false, advertisedAppend: false },
-    { version: "unknown", ownName: false, advertisedAppend: false },
-  ])(
-    "$version: advertised system append $advertisedAppend, own client name $ownName",
-    ({ version, ownName, advertisedAppend }) => {
-      const initialize = {
-        protocolVersion: 1,
-        ...(advertisedAppend
-          ? { agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: true } } } } }
-          : {}),
-        ...(version === undefined
-          ? {}
-          : { agentInfo: { name: "Antigravity ACP Server", version } }),
-      };
-      // Helpers send no append.
-      expect(antigravitySessionMeta(initialize)).toBeUndefined();
-      expect(antigravitySessionMeta(initialize, "<pull_request_linking/>")).toEqual(
-        advertisedAppend
-          ? { antigravity: { systemPrompt: { append: "<pull_request_linking/>" } } }
-          : undefined,
-      );
-      expect(antigravityClientInfo(version).name).toBe(ownName ? "t3-code" : "zed");
-    },
-  );
+    ["1.5.0", false],
+    ["v1.5.0", false],
+    ["agy_acp_server_1.5.0", false],
+    ["1.5.1", true],
+    ["agy_acp_server_1.5.12", true],
+    ["custom", true],
+  ] as const)("%s -> %s", (version, serves) => {
+    expect(antigravityServesT3Code(version)).toBe(serves);
+  });
+});
+
+describe("Antigravity system prompt append", () => {
+  it.each([false, true])("advertised append %s", (advertisedAppend) => {
+    const initialize = {
+      protocolVersion: 1,
+      ...(advertisedAppend
+        ? { agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: true } } } } }
+        : {}),
+    };
+    // Helpers send no append.
+    expect(antigravitySessionMeta(initialize)).toBeUndefined();
+    expect(antigravitySessionMeta(initialize, "<pull_request_linking/>")).toEqual(
+      advertisedAppend
+        ? { antigravity: { systemPrompt: { append: "<pull_request_linking/>" } } }
+        : undefined,
+    );
+  });
 });
 
 describe("Antigravity Auto", () => {
@@ -182,6 +186,42 @@ describe("Antigravity Auto", () => {
       }
     },
   );
+});
+
+describe("Antigravity Plan mode", () => {
+  it.each([
+    { version: "1.4.9", expected: false },
+    { version: "1.5.0", expected: true },
+    { version: "1.5.12", expected: true },
+    { version: null, expected: false },
+  ])("supports Plan for runtime $version: $expected", ({ version, expected }) => {
+    expect(antigravitySupportsPlanMode(version)).toBe(expected);
+  });
+
+  it("keeps unknown runtime versions distinct from known unsupported versions", () => {
+    expect(antigravityPlanModeAvailability(undefined)).toBeUndefined();
+    expect(antigravityPlanModeAvailability("not-reported")).toBeUndefined();
+    expect(antigravityPlanModeAvailability("1.4.9")).toBe(false);
+    expect(antigravityPlanModeAvailability("1.5.0")).toBe(true);
+  });
+
+  it("uses explicit ACP session modes when they are available", () => {
+    const modes = {
+      currentModeId: "default",
+      availableModes: [
+        { id: "default", name: "Build" },
+        { id: "plan", name: "Plan" },
+      ],
+    } as const;
+    expect(antigravityPlanModeAvailable({ sessionId: "session-1", modes })).toBe(true);
+    expect(antigravitySessionMode("plan", modes)).toBe("plan");
+    expect(
+      antigravityPlanModeAvailable({
+        sessionId: "session-1",
+        modes: { currentModeId: "default", availableModes: [{ id: "default", name: "Build" }] },
+      }),
+    ).toBe(false);
+  });
 });
 
 describe("applyAntigravityAcpModelSelection", () => {
