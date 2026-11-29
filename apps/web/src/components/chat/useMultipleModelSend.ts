@@ -98,6 +98,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     selections,
     targets,
     sendSnapshot,
+    interactionMode: callInteractionMode,
     createdAt,
     attachmentsPromise,
     usesAttachmentUploads,
@@ -112,6 +113,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     readonly selections: ReadonlyArray<ModelSelection>;
     readonly targets: ReadonlyArray<MultipleModelTarget>;
     readonly sendSnapshot: ComposerSendSnapshot;
+    readonly interactionMode?: ProviderInteractionMode;
     readonly createdAt: string;
     readonly attachmentsPromise: ReturnType<typeof prepareTurnAttachments>;
     readonly usesAttachmentUploads: boolean;
@@ -123,6 +125,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     readonly isCurrentSend: () => boolean;
     readonly draftChangedDuringPreparation: () => boolean;
   }) => {
+    const resolvedInteractionMode = callInteractionMode ?? interactionMode;
     const { attachments: attachmentsSnapshot, messageText } = sendSnapshot;
     const failedSelections: ModelSelection[] = [];
     let clearedDraft = false;
@@ -190,14 +193,14 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                   modelSelection: target.selection,
                   titleSeed: title,
                   runtimeMode,
-                  interactionMode,
+                  interactionMode: resolvedInteractionMode,
                   bootstrap: {
                     createThread: {
                       projectId: project.id,
                       title,
                       modelSelection: target.selection,
                       runtimeMode,
-                      interactionMode,
+                      interactionMode: resolvedInteractionMode,
                       branch,
                       worktreePath: null,
                       createdAt: createdAt,
