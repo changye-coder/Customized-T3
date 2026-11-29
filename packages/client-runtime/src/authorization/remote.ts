@@ -53,9 +53,18 @@ export interface ClientOwnerParams {
  * are connecting, so it can count the environment as theirs.
  */
 export const readClientOwnerParams = Effect.gen(function* () {
+  const analytics = yield* ClientCapabilities.AnalyticsDevice;
+  const isEnabled = analytics.enabled ?? Effect.succeed(true);
+  if (!(yield* isEnabled)) {
+    return {} satisfies ClientOwnerParams;
+  }
   const session = yield* Effect.serviceOption(ClientCapabilities.CloudSession);
   const account = Option.isSome(session) ? yield* session.value.identity : Option.none();
-  const device = yield* (yield* ClientCapabilities.AnalyticsDevice).id;
+  const device = yield* analytics.id;
+  // Re-check after async lookups so an opt-out made while reading never leaks identifiers.
+  if (!(yield* isEnabled)) {
+    return {} satisfies ClientOwnerParams;
+  }
   return {
     ...(Option.isSome(account) ? { connect: hashTelemetryId(account.value.accountId) } : {}),
     ...(Option.isSome(device) ? { device: hashTelemetryId(device.value) } : {}),

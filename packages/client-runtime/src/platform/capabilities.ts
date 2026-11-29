@@ -47,6 +47,8 @@ export class RelayDeviceIdentity extends Context.Service<
  */
 export class AnalyticsDevice extends Context.Reference<{
   readonly id: Effect.Effect<Option.Option<string>>;
+  /** When provided and false, skips sending both account and device analytics owner parameters. */
+  readonly enabled?: Effect.Effect<boolean>;
 }>("@t3tools/client-runtime/platform/capabilities/AnalyticsDevice", {
   defaultValue: () => ({ id: Effect.succeedNone }),
 }) {}
