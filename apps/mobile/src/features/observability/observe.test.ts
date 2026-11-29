@@ -22,6 +22,8 @@ describe("observe crash reporting defaults", () => {
 
     const mod = await import("./observe");
     await Promise.resolve();
+    mod.reportCrashError(new Error("render failure"));
+    await Promise.resolve();
     expect(mod.crashReportingAvailable).toBe(false);
     expect(mod.crashReportsEnabled()).toBe(false);
     expect(observeFactory).not.toHaveBeenCalled();
@@ -95,6 +97,10 @@ describe("observe crash reporting defaults", () => {
     expect(dispatchEvents).toHaveBeenCalledTimes(1);
     expect(mod.crashReportsEnabled()).toBe(true);
 
+    const optedInError = new Error("opted in");
+    mod.reportCrashError(optedInError);
+    await vi.waitFor(() => expect(reportError).toHaveBeenCalledWith(optedInError));
+
     const saved = await mod.saveCrashReportsPreference(false, async () => ({
       _tag: "Failure",
       cause: new Error("storage failed"),
@@ -105,5 +111,8 @@ describe("observe crash reporting defaults", () => {
       dispatchingEnabled: false,
       environment: "production",
     });
+    mod.reportCrashError(new Error("after opt out"));
+    await Promise.resolve();
+    expect(reportError).toHaveBeenCalledTimes(1);
   });
 });
