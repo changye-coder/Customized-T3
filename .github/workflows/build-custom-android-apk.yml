@@ -148,11 +148,14 @@ jobs:
               throw new Error("Expected signingConfigs block in app/build.gradle");
             }
             src = src.replace("signingConfigs {", "signingConfigs {" + releaseSigning);
-            const releaseBlock = /buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?signingConfig\s+signingConfigs\.debug/;
+            const releaseBlock = /(buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?signingConfig\s+)signingConfigs\.debug/;
             if (!releaseBlock.test(src)) {
               throw new Error("Expected release buildType using signingConfigs.debug in app/build.gradle");
             }
-            src = src.replace(releaseBlock, (m) => m.replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.release"));
+            src = src.replace(releaseBlock, "$1signingConfigs.release");
+            if (!/release\s*\{[\s\S]*?signingConfig\s+signingConfigs\.release/.test(src)) {
+              throw new Error("Failed to switch release signingConfig to signingConfigs.release");
+            }
             fs.writeFileSync(file, src);
           '
 
@@ -206,7 +209,7 @@ jobs:
             echo "::error::Unexpected telemetry/OTA URL found inside packaged APK assets!"
             exit 1
           fi
-          if grep -q "expo/modules/observe/ObserveModule" "$UNPACK"/classes*.dex 2>/dev/null; then
+          if grep -aq "expo/modules/observe/ObserveModule" "$UNPACK"/classes*.dex 2>/dev/null; then
             echo "::error::expo-observe native ObserveModule was unexpectedly linked into APK!"
             exit 1
           fi
