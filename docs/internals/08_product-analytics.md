@@ -1,6 +1,7 @@
 # Product analytics
 
-The server owns analytics delivery, opt-out, and identity for every connected client. Clients never
+The server owns analytics delivery, opt-out, and identity for every connected client. Product events
+and relay tracing are off by default; setting `T3CODE_TELEMETRY_ENABLED=true` opts in. Clients never
 load the PostHog browser SDK, PostHog person profiles stay disabled, and visiting hosted web without
 an authenticated connection does not count as product use.
 

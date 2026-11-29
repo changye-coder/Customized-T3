@@ -6,6 +6,7 @@ import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -122,8 +123,8 @@ const analyticsLayerWith = (client: HttpClient.HttpClient, policy?: ManagedPolic
       ConfigProvider.layer(
         ConfigProvider.fromUnknown({
           T3CODE_TELEMETRY_ENABLED: true,
-          T3CODE_POSTHOG_KEY: "phc_test_key",
-          T3CODE_POSTHOG_HOST: "http://localhost",
+          T3CODE_TELEMETRY_KEY: "phc_test_key",
+          T3CODE_TELEMETRY_HOST: "http://localhost",
         }),
       ),
     ),
@@ -131,6 +132,7 @@ const analyticsLayerWith = (client: HttpClient.HttpClient, policy?: ManagedPolic
       Layer.mergeAll(
         Layer.succeed(HostProcess.Platform, "win32"),
         Layer.succeed(HostProcess.Architecture, "x64"),
+        Layer.succeed(HostProcess.HomeDirectory, process.cwd()),
         Layer.succeed(HttpClient.HttpClient, client),
         ManagedPolicy.layerTest(policy),
       ),
@@ -145,11 +147,7 @@ const analyticsLayerWith = (client: HttpClient.HttpClient, policy?: ManagedPolic
 const sendFor = (
   minutes: number,
   respond: Respond,
-  record: Effect.Effect<
-    void,
-    never,
-    AnalyticsService.AnalyticsService | Effect.Services<typeof getTelemetryIdentity>
-  > = recordTwentyEvents,
+  record: Effect.Effect<void, never, AnalyticsService.AnalyticsService> = recordTwentyEvents,
   policy?: ManagedPolicyDocument,
 ) =>
   Effect.gen(function* () {
@@ -303,8 +301,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       const layerConfig = ConfigProvider.layer(
         ConfigProvider.fromUnknown({
           T3CODE_TELEMETRY_ENABLED: true,
-          T3CODE_POSTHOG_KEY: "phc_test_key",
-          T3CODE_POSTHOG_HOST: "http://localhost",
+          T3CODE_TELEMETRY_KEY: "phc_test_key",
+          T3CODE_TELEMETRY_HOST: "http://localhost",
           T3CODE_TELEMETRY_FLUSH_BATCH_SIZE: 20,
         }),
       );
@@ -405,8 +403,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       const layerConfig = ConfigProvider.layer(
         ConfigProvider.fromUnknown({
           T3CODE_TELEMETRY_ENABLED: false,
-          T3CODE_POSTHOG_KEY: "phc_test_key",
-          T3CODE_POSTHOG_HOST: "http://localhost",
+          T3CODE_TELEMETRY_KEY: "phc_test_key",
+          T3CODE_TELEMETRY_HOST: "http://localhost",
         }),
       );
       const layerBatchServer = HttpServer.serve(
@@ -436,6 +434,123 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       }).pipe(Effect.provide(layerRuntime));
 
       assert.deepEqual(capturedPaths, []);
+    }),
+  );
+
+  it.effect("keeps telemetry off by default without creating an identity", () =>
+    Effect.gen(function* () {
+      const paths: Array<string> = [];
+      const layerServerConfig = ServerConfig.ServerConfig.layerTest(process.cwd(), {
+        prefix: "t3-telemetry-default-off-",
+      });
+      const layerTelemetry = AnalyticsService.layer.pipe(Layer.provideMerge(layerServerConfig));
+      const layerConfig = ConfigProvider.layer(
+        ConfigProvider.fromUnknown({
+          T3CODE_TELEMETRY_KEY: "phc_test_key",
+          T3CODE_TELEMETRY_HOST: "http://localhost",
+        }),
+      );
+      const client = HttpClient.make((request) => {
+        paths.push(request.url);
+        return respondWithStatus(204)(request);
+      });
+      const layerRuntime = layerTelemetry.pipe(
+        Layer.provide(layerConfig),
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(HostProcess.Platform, "win32"),
+            Layer.succeed(HostProcess.Architecture, "x64"),
+            Layer.succeed(HostProcess.HomeDirectory, process.cwd()),
+            Layer.succeed(HttpClient.HttpClient, client),
+            ManagedPolicy.layerTest(),
+          ),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const analytics = yield* AnalyticsService.AnalyticsService;
+        assert.isFalse(yield* analytics.record("test.default-off"));
+        yield* analytics.flush;
+        assert.isFalse(yield* fileSystem.exists(config.anonymousIdPath));
+      }).pipe(Effect.provide(layerRuntime));
+
+      assert.deepEqual(paths, []);
+    }),
+  );
+
+  it.effect(
+    "sends anonymous events in their own request without installId or host properties",
+    () =>
+      Effect.gen(function* () {
+        const batches = yield* sendFor(
+          1,
+          respondWithStatus(204),
+          Effect.gen(function* () {
+            const analytics = yield* AnalyticsService.AnalyticsService;
+            yield* analytics.record("test.linked.before", { order: 1 });
+            yield* analytics.record("agent.feedback", { category: "bug" }, { anonymous: true });
+            yield* analytics.record("test.linked.after", { order: 2 });
+            yield* analytics.flush;
+          }),
+        );
+
+        assert.equal(batches.length, 3);
+        assert.deepEqual(
+          batches.map((batch) => batch.map((event) => event.event)),
+          [["test.linked.before"], ["agent.feedback"], ["test.linked.after"]],
+        );
+        const anonymousEvent = batches[1]![0]!;
+        assert.equal(anonymousEvent.distinct_id, anonymousEvent.uuid);
+        assert.isUndefined(anonymousEvent.properties.installId);
+        assert.isFalse("platform" in anonymousEvent.properties);
+        assert.isFalse("serverOs" in anonymousEvent.properties);
+      }),
+  );
+
+  it.effect("honors DO_NOT_TRACK even when T3CODE_TELEMETRY_ENABLED is true", () =>
+    Effect.gen(function* () {
+      const paths: Array<string> = [];
+      const layerServerConfig = ServerConfig.ServerConfig.layerTest(process.cwd(), {
+        prefix: "t3-telemetry-dnt-",
+      });
+      const layerTelemetry = AnalyticsService.layer.pipe(Layer.provideMerge(layerServerConfig));
+      const layerConfig = ConfigProvider.layer(
+        ConfigProvider.fromUnknown({
+          T3CODE_TELEMETRY_ENABLED: true,
+          T3CODE_TELEMETRY_KEY: "phc_test_key",
+          T3CODE_TELEMETRY_HOST: "http://localhost",
+        }),
+      );
+      const client = HttpClient.make((request) => {
+        paths.push(request.url);
+        return respondWithStatus(204)(request);
+      });
+      const layerRuntime = layerTelemetry.pipe(
+        Layer.provide(layerConfig),
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(HostProcess.Environment, { DO_NOT_TRACK: "1" }),
+            Layer.succeed(HostProcess.Platform, "win32"),
+            Layer.succeed(HostProcess.Architecture, "x64"),
+            Layer.succeed(HostProcess.HomeDirectory, process.cwd()),
+            Layer.succeed(HttpClient.HttpClient, client),
+            ManagedPolicy.layerTest(),
+          ),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const analytics = yield* AnalyticsService.AnalyticsService;
+        assert.isFalse(yield* analytics.record("test.dnt"));
+        yield* analytics.flush;
+        assert.isFalse(yield* fileSystem.exists(config.anonymousIdPath));
+      }).pipe(Effect.provide(layerRuntime));
+
+      assert.deepEqual(paths, []);
     }),
   );
 });

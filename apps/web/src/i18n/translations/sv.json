@@ -12805,5 +12805,11 @@
     ")"
   ],
   "33d18dda74f6d7b3": "Avbryt automatisk merge för stacken",
-  "012c67c7f1a99e33": "Merga stacken automatiskt"
+  "012c67c7f1a99e33": "Merga stacken automatiskt",
+  "f0bd4d6432e38688": "Byggläge",
+  "7744d2e0b438a2ab": "Agenten kan agera inom de valda behörigheterna.",
+  "67733c48eaaec73a": "Plan",
+  "1ef0ccbe5aa656ac": "Planeringsläge",
+  "fe096001239c1817": "Agenten utarbetar en plan innan den gör ändringar.",
+  "ffb03f7e9c3d11ad": "Interaktionsläge"
 }

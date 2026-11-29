@@ -12798,5 +12798,11 @@
     ")"
   ],
   "33d18dda74f6d7b3": "Annuler la fusion automatique de la pile",
-  "012c67c7f1a99e33": "Fusion automatique de la pile"
+  "012c67c7f1a99e33": "Fusion automatique de la pile",
+  "f0bd4d6432e38688": "Mode d’implémentation",
+  "7744d2e0b438a2ab": "L’agent peut agir dans les limites des autorisations sélectionnées.",
+  "67733c48eaaec73a": "Plan",
+  "1ef0ccbe5aa656ac": "Mode planification",
+  "fe096001239c1817": "L’agent prépare un plan avant d’apporter des modifications.",
+  "ffb03f7e9c3d11ad": "Mode d’interaction"
 }

@@ -136,6 +136,7 @@ const layerAnalytics = Layer.effectContext(
             ),
           flush: Effect.void,
           recordOwners: () => Effect.void,
+          recordServerOwners: Effect.void,
         }),
       ),
     );

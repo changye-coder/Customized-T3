@@ -12807,5 +12807,11 @@
     ")"
   ],
   "33d18dda74f6d7b3": "Cancel stack auto-merge",
-  "012c67c7f1a99e33": "Auto-merge stack"
+  "012c67c7f1a99e33": "Auto-merge stack",
+  "f0bd4d6432e38688": "Build mode",
+  "7744d2e0b438a2ab": "The agent can act within the selected permissions.",
+  "67733c48eaaec73a": "Plan",
+  "1ef0ccbe5aa656ac": "Plan mode",
+  "fe096001239c1817": "The agent drafts a plan before making changes.",
+  "ffb03f7e9c3d11ad": "Interaction mode"
 }
