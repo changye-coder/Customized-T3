@@ -1,87 +1,82 @@
 <p align="center">
-  <a href="https://t3.codes">
-    <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />
+  <a href="https://github.com/changye-coder/Customized-T3/releases">
+    <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="Customized-T3 logo" />
   </a>
 </p>
 
-<h1 align="center">T3 Code</h1>
-
-<p align="center">The open-source control plane for coding agents.</p>
+<h1 align="center">Customized-T3 (Unofficial Fork)</h1>
 
 <p align="center">
-  <a href="https://t3.codes/download"><strong>Download</strong></a> ·
-  <a href="https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824">iOS</a> ·
-  <a href="https://play.google.com/store/apps/details?id=com.t3tools.t3code">Android</a> ·
-  <a href="https://app.t3.codes">Web</a> ·
-  <a href="./docs/README.md">Docs</a> ·
-  <a href="https://discord.gg/jn4EGJjrvv">Discord</a>
+  基于开源项目 <a href="https://github.com/pingdotgg/t3code">pingdotgg/t3code</a> 的<strong>非官方自用/协作定制版</strong>（与 T3 Tools, Inc. 无关联或背书关系）。<br />
+  隐私遥测默认彻底关闭 · 保留 Antigravity Build/Plan 模式切换 · 提供干净直连版 Android APK（支持 Tailscale / 局域网直连）
 </p>
 
 <p align="center">
-  <a href="https://t3.codes">
-    <img src="./.github/readme/hero.webp" width="100%" alt="T3 Code on desktop with a finished Claude thread, next to the phone app asking to approve a command from Codex" />
+  <a href="https://github.com/changye-coder/Customized-T3/releases/tag/0.1.13"><strong>下载 Windows 安装包 (v0.1.13)</strong></a> ·
+  <a href="https://github.com/changye-coder/Customized-T3/releases/tag/android-clean-20261129-2eaf774327"><strong>下载 Android 干净版 APK</strong></a> ·
+  <a href="https://github.com/changye-coder/Customized-T3/releases">全部 Releases</a> ·
+  <a href="./docs/README.md">文档</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/changye-coder/Customized-T3/releases">
+    <img src="./.github/readme/hero.webp" width="100%" alt="Customized-T3 desktop and mobile preview" />
   </a>
 </p>
+
+## 本定制版主要改动（基于上游 `0.1.13`）
+
+- **隐私加固（默认彻底禁发）**：桌面端、服务端与移动端所有产品遥测、连接追踪、崩溃上报与设备分析标识均改为**默认关闭**（`T3CODE_TELEMETRY_ENABLED=false`），未显式开启时绝不向外部上报，也不在磁盘生成匿名追踪 ID。
+- **Antigravity 增强与合规同步**：
+  - 保留 **Build / Plan 界面模式切换**（并修复切换后发送仍沿用旧模式的问题）；
+  - 已同步上游 `0.1.13` 全部 Antigravity / ACP 改进：可选 T3 MCP 工具按需延迟加载（大幅省上下文 Token）、中途插话 404 与原生会话丢失自动恢复、静默流/子 Agent 空闲防卡死、保留宿主 `TEMP/TMP`、`AGY_CLI_DISABLE_AUTO_UPDATE=true`、移除 `zed` 伪装并停用内部配额探测（需 `agy >= 1.5.1`）。
+- **干净直连版 Android APK**：独立包名 `com.t3tools.t3code.custom`（应用名 **T3 Code Clean**，可与官方版共存），原生层彻底剔除 `expo-observe`，移除 Axiom / Expo OTA / Relay 端点，使用自定义私有正式密钥签名，支持 Tailscale / 局域网扫码直连电脑端。
+
+## 下载与安装（本仓库定制版）
+
+> 请勿使用上游官方 `t3.codes` 下载页或 `winget` / `brew` / 应用商店安装——那些均为官方原版，不包含本仓库的隐私加固与 Build/Plan 定制。
+
+### Windows 桌面端（推荐）
+
+前往本仓库 **[Releases · `0.1.13`](https://github.com/changye-coder/Customized-T3/releases/tag/0.1.13)** 下载安装包（直接覆盖安装即可，保留历史会话与配对配置）：
+
+- 直链下载：[`T3-Code-0.1.13-x64.exe`](https://github.com/changye-coder/Customized-T3/releases/download/0.1.13/T3-Code-0.1.13-x64.exe)
+
+### Android 手机端（干净直连版）
+
+前往本仓库 **[Releases · `android-clean-20261129-2eaf774327`](https://github.com/changye-coder/Customized-T3/releases/tag/android-clean-20261129-2eaf774327)** 下载 APK（`arm64-v8a`）：
+
+- 直链下载：[`T3-Code-Clean-Android-arm64-v8a-2eaf774327.apk`](https://github.com/changye-coder/Customized-T3/releases/download/android-clean-20261129-2eaf774327/T3-Code-Clean-Android-arm64-v8a-2eaf774327.apk)
+- 连接电脑：电脑端与手机端登录同一 **Tailscale** 账号（或在同局域网）→ 电脑端 **Settings → Sharing & access → `+ Create link`** → 选择 Tailscale 地址生成二维码 → 手机端扫码直连。
+- 需要自己云端编译新版 APK 时，可直接在仓库 **Actions → Build Custom Clean Android APK → Run workflow** 手动触发。
+
+### 从源码自行构建
+
+```bash
+git clone https://github.com/changye-coder/Customized-T3.git
+cd Customized-T3
+vp install
+# 构建 Windows x64 安装包（如已预编译 resource-monitor，可加 T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR=true）
+node scripts/build-desktop-artifact.ts --platform win --target nsis --arch x64
+```
+
+### 登录至少一个 Agent
+
+启动后至少需要在本机安装并登录一个 Agent（例如 Claude Code `claude auth login`、Codex CLI `codex login` 或 Google Antigravity CLI `agy`）。详见 [Provider setup](./docs/user/install.md#providers)。
+
+---
+
+## Upstream Overview (T3 Code)
 
 T3 Code runs the coding agents on your machine and gives them one fast interface. Start a thread at your desk, then approve the next step from your phone.
 
 It works with Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent. If an agent is set up on your computer, T3 Code can control it.
 
-## What you get
-
-- **Your subscriptions.** T3 Code does not resell tokens. It drives the agents you are already signed in to.
-- **Every agent in one place.** Change models in the middle of a thread. Let Claude hand a task to Codex.
-- **Desktop, web, and phone.** One server, and every client shows the same threads. There are apps for iOS and Android.
-- **Remote ready.** Run agents on any machine. Connect over your local network, Tailscale, or [T3 Connect](./docs/user/remote-access.md).
-- **Git built in.** Each thread can work in its own worktree. Review the diff, then commit, push, and open a pull request with one button.
-- **Fast.** Performance is a feature here. We measure it, and we treat a dropped frame as a bug.
-- **Open.** Source code is MIT licensed. If you don't like something, fork it under your own branding (see [Trademarks and forks](#trademarks-and-forks)).
-
-## Install
-
-### Desktop app
-
-[Download T3 Code](https://t3.codes/download) for macOS, Windows, or Linux. You can also use a package manager:
-
-| Platform       | Command                                                              |
-| -------------- | -------------------------------------------------------------------- |
-| macOS          | `brew install --cask t3-code`                                        |
-| Windows        | `winget install T3Tools.T3Code` or `scoop install extras/t3code`     |
-| Arch Linux     | `yay -S t3code-bin`                                                  |
-| Nix            | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`         |
-| Debian, Ubuntu | `.deb` from [Releases](https://github.com/pingdotgg/t3code/releases) |
-
-### Command line
-
-This installs the `t3` command. Run `t3` to start the server and open the web app.
-
-```bash
-curl -fsSL https://t3.codes/install.sh | sh
-```
-
-On Windows, in PowerShell:
-
-```powershell
-irm https://t3.codes/install.ps1 | iex
-```
-
-To try it once without an install, run `npx t3@latest`.
-
-### Phone
-
-Get the app from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code). Then follow [remote access](./docs/user/remote-access.md) to connect it to your computer.
-
-### Sign in to an agent
-
-T3 Code needs one agent that is installed and signed in. For example, install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`.
-
-[Provider setup](./docs/user/install.md#providers) has the steps for each agent. [Install T3 Code](./docs/user/install.md) covers nightly builds, AppImage, WSL, and NixOS.
-
-## "Wait, what are you selling me?"
-
-Nothing. We built T3 Code because we wanted the best possible development experience with agents. We were inspired by existing solutions like the Codex desktop app, Conductor, Claude Desktop and Cursor Glass, but none met our bar.
-
-We wanted something performant, remote-ready, and truly open. If we ever go the wrong direction, we want you to have everything you need to fork the source code and build the tool that you want, under your own name and branding.
+- **Your subscriptions.** Drives the agents you are already signed in to without reselling tokens.
+- **Every agent in one place.** Change models in the middle of a thread, or delegate across agents.
+- **Desktop, web, and phone.** One server, and every client shows the same threads.
+- **Remote ready.** Connect over your local network or Tailscale ([remote access](./docs/user/remote-access.md)).
+- **Git built in.** Each thread can work in its own worktree with built-in diff, commit, push, and PR workflows.
 
 ## Documentation
 
