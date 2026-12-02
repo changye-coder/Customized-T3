@@ -5,6 +5,7 @@ import * as NodeZlib from "node:zlib";
 import {
   AgentSessionImportSource,
   AgentSessionScanError,
+  type AntigravityConversationSurface,
   ClaudeSettings,
   CodexSettings,
   ProviderDriverKind,
@@ -43,9 +44,16 @@ import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { piHome, resolvePiSessionsDir } from "@t3tools/provider-pi/server/usage";
+import { resolveAntigravityUserHome } from "../provider/Drivers/AntigravitySkills.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { parseGitfileTarget } from "./worktreeContainer.ts";
+import {
+  discoverAntigravityConversations,
+  parseAntigravityTranscript,
+  resolveAntigravityExternalRoots,
+  type DiscoveredAntigravityConversation,
+} from "./AntigravitySessionStore.ts";
 import {
   createTranscriptJsonReader,
   createTranscriptJsonSelector,
@@ -214,7 +222,7 @@ interface AgentSessionTranscriptMetadata {
 }
 
 export interface AgentSessionThreadMessage {
-  readonly role: "user" | "assistant";
+  readonly role: "user" | "assistant" | "reasoning";
   readonly text: string;
   readonly createdAt: string;
 }
@@ -229,6 +237,8 @@ export interface AgentSessionThread {
   readonly updatedAt: string;
   readonly messages: ReadonlyArray<AgentSessionThreadMessage>;
   readonly omittedMessageCount: number;
+  readonly antigravitySurface?: AntigravityConversationSurface;
+  readonly antigravitySourceRoot?: string;
 }
 
 export type AgentSessionRecentThread =
@@ -267,6 +277,7 @@ interface RawCandidate {
     readonly filePath: string;
     readonly mtimeMs: number | null;
     readonly projectRoots?: ReadonlyArray<string> | undefined;
+    readonly antigravityMeta?: DiscoveredAntigravityConversation | undefined;
   }>;
 }
 
@@ -277,6 +288,7 @@ interface TranscriptCandidate {
   readonly homePath: string;
   readonly identity: TranscriptIdentity;
   readonly projectRoots?: ReadonlyArray<string> | undefined;
+  readonly antigravityMeta?: DiscoveredAntigravityConversation | undefined;
 }
 
 interface MetadataReadBudget {
@@ -1847,6 +1859,44 @@ export const make = Effect.gen(function* () {
     return { transcripts, truncated, operationsUsed: operationBudget - operationsRemaining };
   });
 
+  const discoverAntigravityTranscripts = Effect.fn(
+    "AgentSessionScanner.discoverAntigravityTranscripts",
+  )(function* (homePath: string, providerInstanceId: ProviderInstanceId, operationBudget: number) {
+    const nowMs = yield* Clock.currentTimeMillis;
+    const conversations = yield* Effect.promise(() =>
+      discoverAntigravityConversations(resolveAntigravityExternalRoots(homePath), nowMs),
+    );
+    const transcripts: Array<TranscriptCandidate> = [];
+    let truncated = false;
+    for (const conversation of conversations) {
+      if (conversation.workspacePath === null) continue;
+      if (
+        transcripts.length >= operationBudget ||
+        transcripts.length >= MAX_TRANSCRIPTS_PER_SOURCE
+      ) {
+        truncated = true;
+        break;
+      }
+      const clampedMtimeMs =
+        conversation.updatedAtMs > nowMs && conversation.updatedAtMs <= nowMs + 5_000
+          ? nowMs
+          : conversation.updatedAtMs;
+      transcripts.push({
+        filePath: conversation.transcriptPath,
+        mtimeMs: clampedMtimeMs,
+        providerInstanceId,
+        homePath,
+        identity: conversation.identity,
+        antigravityMeta: conversation,
+      });
+    }
+    return {
+      transcripts,
+      truncated,
+      operationsUsed: Math.min(operationBudget, Math.max(1, transcripts.length)),
+    };
+  });
+
   const groupTranscriptsByCwd = Effect.fn("AgentSessionScanner.groupTranscriptsByCwd")(function* (
     source: AgentSessionSource,
     transcripts: ReadonlyArray<TranscriptCandidate>,
@@ -1872,14 +1922,16 @@ export const make = Effect.gen(function* () {
       // Codex is excluded: its first record carries the cwd and the subagent marker, and
       // rollouts imported before subagents were skipped must still be excluded by it.
       const rolloutCwd =
-        (source === "codex"
-          ? undefined
-          : importedByFile.get(`${transcript.providerInstanceId}\0${transcript.filePath}`)
-        )?.find(
-          (imported) =>
-            imported.source.provider === source &&
-            sameTranscriptIdentity(imported.source, transcript.identity),
-        )?.cwd ?? (yield* readCwd(source, transcript, budget));
+        transcript.antigravityMeta !== undefined
+          ? transcript.antigravityMeta.workspacePath
+          : ((source === "codex"
+              ? undefined
+              : importedByFile.get(`${transcript.providerInstanceId}\0${transcript.filePath}`)
+            )?.find(
+              (imported) =>
+                imported.source.provider === source &&
+                sameTranscriptIdentity(imported.source, transcript.identity),
+            )?.cwd ?? (yield* readCwd(source, transcript, budget)));
       if (rolloutCwd === null || rolloutCwd === false) continue;
       const cwd = yield* projectCwd(rolloutCwd, transcript.projectRoots);
       const key = `${transcript.providerInstanceId}\0${cwd}`;
@@ -1934,7 +1986,7 @@ export const make = Effect.gen(function* () {
     let truncated = false;
     let metadataTruncated = false;
 
-    for (const source of ["claudeAgent", "codex", "pi"] as const) {
+    for (const source of ["claudeAgent", "codex", "pi", "antigravity"] as const) {
       const instances: Array<{
         readonly instanceId: ProviderInstanceId;
         readonly config: ProviderInstanceConfig;
@@ -1972,7 +2024,13 @@ export const make = Effect.gen(function* () {
         };
 
         let homePath: string;
-        if (source === "pi") {
+        if (source === "antigravity") {
+          const environment = yield* mergeProviderInstanceEnvironment(
+            instance.environment,
+            hostEnvironment,
+          ).pipe(Effect.provideService(HostProcess.HomeDirectory, homeDir));
+          homePath = resolveAntigravityUserHome(platform, environment, homeDir);
+        } else if (source === "pi") {
           const environment = yield* mergeProviderInstanceEnvironment(
             instance.environment,
             hostEnvironment,
@@ -2017,7 +2075,9 @@ export const make = Effect.gen(function* () {
           ? discoverClaudeTranscripts
           : source === "codex"
             ? discoverCodexTranscripts
-            : discoverPiTranscripts;
+            : source === "pi"
+              ? discoverPiTranscripts
+              : discoverAntigravityTranscripts;
       const shares = splitOperationBudget(MAX_DISCOVERY_OPERATIONS_PER_SOURCE, homes.length);
       const discovered: Array<{
         readonly transcripts: ReadonlyArray<TranscriptCandidate>;
@@ -2194,13 +2254,13 @@ export const make = Effect.gen(function* () {
       return Stream.empty;
     }
     const rootIdentity = yield* directoryIdentity(root);
-    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-    const cutoffMs = nowMs - RECENT_THREAD_WINDOW_MS;
 
     // Imports recorded since a budget-truncated collection can free budget for transcripts it cut off.
     if (cachedCandidates === null || cachedCandidates.metadataTruncated) {
       cachedCandidates = yield* collectCandidates();
     }
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    const cutoffMs = nowMs - RECENT_THREAD_WINDOW_MS;
     const { candidates } = cachedCandidates;
 
     // The scan counts a linked worktree's sessions toward its main checkout, so import them with it.
@@ -2391,6 +2451,78 @@ export const make = Effect.gen(function* () {
               decompressionBudget.bytesRemaining === 0)
           ) {
             return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
+          }
+          if (candidate.source === "antigravity" && transcript.antigravityMeta !== undefined) {
+            const meta = transcript.antigravityMeta;
+            if (identity.size > MAX_IMPORT_HISTORY_BYTES) {
+              return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
+            }
+            const rawWorkspace = meta.workspacePath?.trim() ?? "";
+            if (rawWorkspace.length === 0) {
+              return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
+            }
+            const expandedCwd = expandHomePath(rawWorkspace, homeDir);
+            if (
+              !path.isAbsolute(expandedCwd) ||
+              !(yield* belongsToRoot(path.resolve(expandedCwd)))
+            ) {
+              return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
+            }
+            const worktree = yield* rootWorktree(path.resolve(expandedCwd));
+            bytesRemaining -= identity.size;
+            const contents = yield* fileSystem
+              .readFileString(transcript.filePath)
+              .pipe(Effect.orElseSucceed(() => null));
+            if (contents === null) {
+              return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
+            }
+            const afterStats = yield* statOption(transcript.filePath);
+            if (
+              Option.isNone(afterStats) ||
+              afterStats.value.type !== "File" ||
+              !sameTranscriptIdentity(
+                identity,
+                transcriptIdentity(transcript.filePath, afterStats.value),
+              )
+            ) {
+              return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
+            }
+            const parsed = parseAntigravityTranscript(contents, {
+              fallbackTimestamp: meta.updatedAtIso,
+            });
+            if (parsed === null) {
+              return Option.none<AgentSessionRecentThread>();
+            }
+            transcriptsRemaining -= 1;
+            const source: AgentSessionImportSource = {
+              ...identity,
+              provider: "antigravity",
+              providerInstanceId: candidate.providerInstanceId,
+              providerSessionId: meta.conversationId,
+            };
+            const sessionKey = `${candidate.providerInstanceId}\0${meta.conversationId}`;
+            if (importedSessions.has(sessionKey)) {
+              return Option.some<AgentSessionRecentThread>({ _tag: "Duplicate", source });
+            }
+            importedSessions.add(sessionKey);
+            return Option.some<AgentSessionRecentThread>({
+              _tag: "Importable",
+              thread: {
+                source: "antigravity",
+                providerInstanceId: candidate.providerInstanceId,
+                providerSessionId: meta.conversationId,
+                title: meta.title || parsed.derivedTitle || "Imported Antigravity conversation",
+                model: null,
+                createdAt: parsed.messages[0]?.createdAt ?? meta.updatedAtIso,
+                updatedAt: meta.updatedAtIso,
+                messages: parsed.messages,
+                omittedMessageCount: parsed.omittedMessageCount,
+                antigravitySurface: meta.surface,
+                antigravitySourceRoot: meta.rootDir,
+              },
+              source,
+              worktree,
+            });
           }
           bytesRemaining -= identity.size;
           const snapshot = yield* readTranscript(

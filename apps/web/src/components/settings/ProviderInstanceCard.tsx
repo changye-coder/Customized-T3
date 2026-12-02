@@ -70,6 +70,7 @@ import { PROVIDER_PRESENTATION } from "../usage/usageProviders";
 import { UsageAccessReads } from "../usage/UsageAccessReads";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 import { AcpSessionManagementSection } from "./AcpSessionManagementSection";
+import { AntigravitySessionImportSection } from "./AntigravitySessionImportSection";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import {
@@ -1563,6 +1564,14 @@ export function ProviderInstanceCard({
           environmentId={environmentId}
           instanceId={instanceId}
           provider={liveProvider}
+          projects={acpProjects}
+          readOnly={readOnly}
+        />
+      ) : null}
+      {environmentId !== undefined && driverKind === "antigravity" ? (
+        <AntigravitySessionImportSection
+          environmentId={environmentId}
+          instanceId={instanceId}
           projects={acpProjects}
           readOnly={readOnly}
         />

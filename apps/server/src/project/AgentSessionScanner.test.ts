@@ -4,7 +4,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
+import * as NodeURL from "node:url";
 import * as NodeZlib from "node:zlib";
 import { describe, expect, it } from "@effect/vitest";
 import {
@@ -18,6 +20,7 @@ import {
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -34,6 +37,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSessionScanner from "./AgentSessionScanner.ts";
 
@@ -4585,4 +4589,221 @@ describe("parseAgentSessionTranscript", () => {
       { role: "user", text: prompt },
     ]);
   });
+});
+
+describe("AgentSessionScanner Antigravity", () => {
+  const writeSummaryIndexDb = (
+    dbPath: string,
+    rows: ReadonlyArray<{
+      readonly id: string;
+      readonly title: string;
+      readonly lastModifiedTime: string;
+      readonly workspaceUris: string;
+    }>,
+  ) => {
+    const db = new NodeSqlite.DatabaseSync(dbPath);
+    try {
+      db.exec(`
+        CREATE TABLE conversation_summaries (
+          conversation_id TEXT PRIMARY KEY,
+          title TEXT DEFAULT '',
+          preview TEXT DEFAULT '',
+          step_count INTEGER DEFAULT 0,
+          last_modified_time TEXT DEFAULT '',
+          workspace_uris TEXT DEFAULT '',
+          parent_conversation_id TEXT DEFAULT '',
+          nesting_depth INTEGER DEFAULT 0
+        );
+      `);
+      const insert = db.prepare(
+        "INSERT INTO conversation_summaries (conversation_id, title, last_modified_time, workspace_uris) VALUES (?, ?, ?, ?)",
+      );
+      for (const row of rows) {
+        insert.run(row.id, row.title, row.lastModifiedTime, row.workspaceUris);
+      }
+    } finally {
+      db.close();
+    }
+  };
+
+  it.effect(
+    "scans workspace-bound IDE and CLI Antigravity sessions, extracts thinking as reasoning, and skips workspace-less chats",
+    () =>
+      Effect.gen(function* () {
+        const nowMs = Date.parse("2026-12-01T12:00:00.000Z");
+        yield* TestClock.setTime(nowMs);
+        const home = yield* makeTempDir("t3code-agy-home-");
+        const claudeHome = yield* makeTempDir("t3code-agy-empty-claude-");
+        const workspace = yield* makeTempDir("t3code-agy-workspace-");
+        const workspaceUri = NodeURL.pathToFileURL(workspace).href;
+
+        const ideRoot = NodePath.join(home, ".gemini", "antigravity");
+        const cliRoot = NodePath.join(home, ".gemini", "antigravity-cli");
+        NodeFS.mkdirSync(ideRoot, { recursive: true });
+        NodeFS.mkdirSync(cliRoot, { recursive: true });
+
+        const ideId = "11111111-1111-4111-8111-111111111111";
+        const cliWorkspaceId = "22222222-2222-4222-8222-222222222222";
+        const cliGlobalId = "33333333-3333-4333-8333-333333333333";
+
+        yield* writeTranscript({
+          filePath: NodePath.join(
+            ideRoot,
+            "brain",
+            ideId,
+            ".system_generated",
+            "logs",
+            "transcript_full.jsonl",
+          ),
+          contents: [
+            JSON.stringify({
+              type: "USER_INPUT",
+              content: "<USER_REQUEST>\nAudit cache\n</USER_REQUEST>",
+              created_at: "2026-12-01T11:00:00.000Z",
+            }),
+            JSON.stringify({
+              type: "PLANNER_RESPONSE",
+              thinking: "Check eviction",
+              content: "Cache looks safe.",
+              model: "gemini-3-pro",
+              created_at: "2026-12-01T11:01:00.000Z",
+            }),
+          ].join("\n"),
+          mtimeMs: Date.parse("2026-12-01T11:01:00.000Z"),
+        });
+        writeSummaryIndexDb(NodePath.join(ideRoot, "conversation_summaries.db"), [
+          {
+            id: ideId,
+            title: "Audit cache",
+            lastModifiedTime: "2026-12-01 11:01:00.0000000+00:00",
+            workspaceUris: JSON.stringify([workspaceUri]),
+          },
+        ]);
+
+        yield* writeTranscript({
+          filePath: NodePath.join(
+            cliRoot,
+            "brain",
+            cliWorkspaceId,
+            ".system_generated",
+            "logs",
+            "transcript.jsonl",
+          ),
+          contents: [
+            JSON.stringify({
+              type: "USER_INPUT",
+              content: "Fix CLI test",
+              created_at: "2026-12-01T10:00:00.000Z",
+            }),
+            JSON.stringify({
+              type: "PLANNER_RESPONSE",
+              content: "Updated test",
+              created_at: "2026-12-01T10:01:00.000Z",
+            }),
+          ].join("\n"),
+          mtimeMs: Date.parse("2026-12-01T10:01:00.000Z"),
+        });
+        yield* writeTranscript({
+          filePath: NodePath.join(
+            cliRoot,
+            "brain",
+            cliGlobalId,
+            ".system_generated",
+            "logs",
+            "transcript.jsonl",
+          ),
+          contents: JSON.stringify({
+            type: "USER_INPUT",
+            content: "Workspace-less question",
+            created_at: "2026-12-01T09:00:00.000Z",
+          }),
+          mtimeMs: Date.parse("2026-12-01T09:00:00.000Z"),
+        });
+        writeSummaryIndexDb(NodePath.join(cliRoot, "conversation_summaries.db"), [
+          {
+            id: cliWorkspaceId,
+            title: "Fix CLI test",
+            lastModifiedTime: "2026-12-01T10:01:00.000Z",
+            workspaceUris: JSON.stringify([workspaceUri]),
+          },
+          {
+            id: cliGlobalId,
+            title: "Global question",
+            lastModifiedTime: "2026-12-01T09:00:00.000Z",
+            workspaceUris: "",
+          },
+        ]);
+
+        const scannerContext = yield* Layer.build(
+          AgentSessionScanner.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                ServerConfig.layerTest(claudeHome, { prefix: "t3code-agy-scanner-cfg-" }),
+                ServerSettings.layerTest({
+                  providerInstances: {
+                    [ProviderInstanceId.make("claudeAgent")]: {
+                      driver: ProviderDriverKind.make("claudeAgent"),
+                      config: { homePath: claudeHome },
+                    },
+                    [ProviderInstanceId.make("codex")]: {
+                      driver: ProviderDriverKind.make("codex"),
+                      enabled: false,
+                      config: {},
+                    },
+                    [ProviderInstanceId.make("pi")]: {
+                      driver: ProviderDriverKind.make("pi"),
+                      enabled: false,
+                      config: {},
+                    },
+                    [ProviderInstanceId.make("antigravity")]: {
+                      driver: ProviderDriverKind.make("antigravity"),
+                      enabled: true,
+                      config: {},
+                    },
+                  },
+                }),
+                Layer.mock(ProjectStore.ProjectStoreV2)({ listShells: () => Effect.succeed([]) }),
+                ProviderSessionRuntime.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+                Layer.succeed(HostProcess.HomeDirectory, home),
+                Layer.succeed(HostProcess.Environment, { HOME: home, USERPROFILE: home }),
+              ),
+            ),
+          ),
+        );
+        const scanner = Context.get(scannerContext, AgentSessionScanner.AgentSessionScanner);
+
+        const scanResult = yield* scanner.scan;
+        expect(scanResult.candidates).toEqual([
+          {
+            path: NodePath.resolve(workspace),
+            title: NodePath.basename(workspace),
+            sources: ["antigravity"],
+            threadCount: 2,
+            lastActiveAt: "2026-12-01T11:01:00.000Z",
+            alreadyImported: false,
+            git: null,
+          },
+        ]);
+
+        const outcomes = yield* scanner.recentThreads(workspace, []).pipe(Stream.runCollect);
+        const importable = outcomes.filter(
+          (outcome): outcome is Extract<typeof outcome, { readonly _tag: "Importable" }> =>
+            outcome._tag === "Importable",
+        );
+        expect(
+          importable.map((entry) => [
+            entry.thread.providerSessionId,
+            entry.thread.antigravitySurface,
+          ]),
+        ).toEqual([
+          [ideId, "ide"],
+          [cliWorkspaceId, "cli"],
+        ]);
+        expect(importable[0]?.thread.messages.map((m) => [m.role, m.text])).toEqual([
+          ["user", "Audit cache"],
+          ["reasoning", "Check eviction"],
+          ["assistant", "Cache looks safe."],
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 });

@@ -1,9 +1,16 @@
+// @effect-diagnostics nodeBuiltinImport:off -- tests create Antigravity SQLite fixtures and verify cloned databases directly.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
+import * as NodeURL from "node:url";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import {
   type AgentSessionSource,
   type ServerSettingsError,
   EventId,
+  Project,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -16,6 +23,7 @@ import {
   type OrchestrationV2ProviderThread,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Context from "effect/Context";
@@ -28,6 +36,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -50,6 +59,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSessionImporter from "./AgentSessionImporter.ts";
 import * as AgentSessionScanner from "./AgentSessionScanner.ts";
+import { resolveAntigravityAcpProfileDirectory } from "./AntigravitySessionStore.ts";
 import * as ProjectService from "./ProjectService.ts";
 
 const projectId = ProjectId.make("agent-session-import-project");
@@ -1317,3 +1327,620 @@ it.effect("repeated imports reach linked-worktree sessions behind the scan budge
     expect(oldest.worktreePath).toBe(worktree);
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(persistence, NodeServices.layer))),
 );
+
+const decodeProject = Schema.decodeUnknownSync(Project);
+
+describe("AgentSessionImporter Antigravity", () => {
+  const writeAgyTranscript = (
+    rootDir: string,
+    conversationId: string,
+    fileName: "transcript.jsonl" | "transcript_full.jsonl",
+    lines: ReadonlyArray<Record<string, unknown>>,
+  ) => {
+    const logsDir = NodePath.join(rootDir, "brain", conversationId, ".system_generated", "logs");
+    NodeFS.mkdirSync(logsDir, { recursive: true });
+    const filePath = NodePath.join(logsDir, fileName);
+    NodeFS.writeFileSync(
+      filePath,
+      lines.map((line) => JSON.stringify(line)).join("\n") + "\n",
+      "utf8",
+    );
+    return filePath;
+  };
+
+  const writeAgySummaryDb = (
+    rootDir: string,
+    rows: ReadonlyArray<{
+      readonly id: string;
+      readonly title: string;
+      readonly lastModifiedTime: string;
+      readonly workspaceUris: string;
+    }>,
+  ) => {
+    NodeFS.mkdirSync(rootDir, { recursive: true });
+    const db = new NodeSqlite.DatabaseSync(NodePath.join(rootDir, "conversation_summaries.db"));
+    try {
+      db.exec(`
+        CREATE TABLE conversation_summaries (
+          conversation_id TEXT PRIMARY KEY,
+          title TEXT DEFAULT '',
+          preview TEXT DEFAULT '',
+          step_count INTEGER DEFAULT 0,
+          last_modified_time TEXT DEFAULT '',
+          workspace_uris TEXT DEFAULT '',
+          parent_conversation_id TEXT DEFAULT '',
+          nesting_depth INTEGER DEFAULT 0
+        );
+      `);
+      const insert = db.prepare(
+        "INSERT INTO conversation_summaries (conversation_id, title, last_modified_time, workspace_uris) VALUES (?, ?, ?, ?)",
+      );
+      for (const row of rows) {
+        insert.run(row.id, row.title, row.lastModifiedTime, row.workspaceUris);
+      }
+    } finally {
+      db.close();
+    }
+  };
+
+  const writeAgySessionDb = (rootDir: string, conversationId: string, markerValue: string) => {
+    const convDir = NodePath.join(rootDir, "conversations");
+    NodeFS.mkdirSync(convDir, { recursive: true });
+    const dbPath = NodePath.join(convDir, `${conversationId}.db`);
+    const db = new NodeSqlite.DatabaseSync(dbPath);
+    try {
+      db.exec(
+        "CREATE TABLE IF NOT EXISTS agy_marker (value TEXT NOT NULL); DELETE FROM agy_marker;",
+      );
+      db.prepare("INSERT INTO agy_marker (value) VALUES (?)").run(markerValue);
+    } finally {
+      db.close();
+    }
+    return dbPath;
+  };
+
+  const readMarkerFromDb = (dbPath: string): string | null => {
+    const db = new NodeSqlite.DatabaseSync(dbPath, { readOnly: true });
+    try {
+      const row = db.prepare("SELECT value FROM agy_marker LIMIT 1").get() as
+        | { readonly value?: unknown }
+        | undefined;
+      return typeof row?.value === "string" ? row.value : null;
+    } finally {
+      db.close();
+    }
+  };
+
+  const buildAntigravityHarness = Effect.fn("buildAntigravityHarness")(function* (input: {
+    readonly home: string;
+    readonly stateBaseDir: string;
+    readonly workspaceRoot: string;
+    readonly extraProjects?: ReadonlyArray<{
+      readonly id: ProjectId;
+      readonly title: string;
+      readonly workspaceRoot: string;
+    }>;
+  }) {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadCommands = yield* ThreadCommandExecutor.make;
+    const claudeHome = NodePath.join(input.stateBaseDir, "unused-claude");
+    NodeFS.mkdirSync(claudeHome, { recursive: true });
+
+    const serverConfigCtx = yield* Layer.build(
+      ServerConfig.layerTest(input.workspaceRoot, input.stateBaseDir),
+    );
+    const serverConfig = Context.get(serverConfigCtx, ServerConfig.ServerConfig);
+    const projectMap = new Map<ProjectId, Project>([
+      [
+        projectId,
+        decodeProject({
+          id: projectId,
+          title: "Antigravity Workspace",
+          workspaceRoot: input.workspaceRoot,
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt: timestamp,
+          updatedAt: timestamp,
+          deletedAt: null,
+        }),
+      ],
+      ...(input.extraProjects ?? []).map(
+        (entry) =>
+          [
+            entry.id,
+            decodeProject({
+              id: entry.id,
+              title: entry.title,
+              workspaceRoot: entry.workspaceRoot,
+              defaultModelSelection: null,
+              scripts: [],
+              createdAt: timestamp,
+              updatedAt: timestamp,
+              deletedAt: null,
+            }),
+          ] as const,
+      ),
+    ]);
+
+    const envLayer = Layer.mergeAll(
+      Layer.succeed(ServerConfig.ServerConfig, serverConfig),
+      ServerSettings.layerTest({
+        providerInstances: {
+          [ProviderInstanceId.make("claudeAgent")]: {
+            driver: ProviderDriverKind.make("claudeAgent"),
+            config: { homePath: claudeHome },
+          },
+          [ProviderInstanceId.make("codex")]: {
+            driver: ProviderDriverKind.make("codex"),
+            enabled: false,
+            config: {},
+          },
+          [ProviderInstanceId.make("pi")]: {
+            driver: ProviderDriverKind.make("pi"),
+            enabled: false,
+            config: {},
+          },
+          [ProviderInstanceId.make("antigravity")]: {
+            driver: ProviderDriverKind.make("antigravity"),
+            enabled: true,
+            config: {},
+          },
+        },
+      }),
+      Layer.succeed(HostProcess.HomeDirectory, input.home),
+      Layer.succeed(HostProcess.Environment, { HOME: input.home, USERPROFILE: input.home }),
+    );
+
+    const scannerLayer = AgentSessionScanner.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          envLayer,
+          Layer.mock(ProjectStore.ProjectStoreV2)({ listShells: () => Effect.succeed([]) }),
+          Layer.succeed(
+            ProviderSessionRuntime.ProviderSessionRuntimeRepository,
+            yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository,
+          ),
+        ),
+      ),
+    );
+
+    const importerCtx = yield* Layer.build(
+      AgentSessionImporter.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            envLayer,
+            scannerLayer,
+            Layer.mock(ProjectService.ProjectService)({
+              getById: (requestedId) =>
+                Effect.succeed(Option.fromNullishOr(projectMap.get(requestedId))),
+            }),
+            Layer.mock(Orchestrator.OrchestratorV2)({
+              getThreadRecords: (threadId, include) =>
+                projections
+                  .getThreadRecords(threadId, include)
+                  .pipe(
+                    Effect.mapError(
+                      (cause) => new Orchestrator.OrchestratorProjectionError({ threadId, cause }),
+                    ),
+                  ),
+            }),
+            Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
+              get: () => Effect.die("unexpected ProviderAdapterRegistry.get"),
+            }),
+            Layer.succeed(ThreadCommandExecutor.ThreadCommandExecutor, threadCommands),
+          ),
+        ),
+      ),
+    );
+
+    return {
+      importer: Context.get(importerCtx, AgentSessionImporter.AgentSessionImporter),
+      stateDir: serverConfig.stateDir,
+    };
+  });
+
+  it.effect(
+    "clones native Antigravity sessions cleanly, falls back when DB is absent, respects re-import & live runs, and lists/imports workspace-less chats",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-12-01T12:00:00.000Z"));
+        const fs = yield* FileSystem.FileSystem;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+        const sink = yield* EventSink.EventSinkV2;
+
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-importer-" });
+        const home = NodePath.join(root, "home");
+        const stateBaseDir = NodePath.join(root, "state-base");
+        const workspace = NodePath.join(root, "workspace");
+        NodeFS.mkdirSync(home, { recursive: true });
+        NodeFS.mkdirSync(workspace, { recursive: true });
+        const workspaceUri = NodeURL.pathToFileURL(workspace).href;
+
+        const ideRoot = NodePath.join(home, ".gemini", "antigravity");
+        const cliRoot = NodePath.join(home, ".gemini", "antigravity-cli");
+        const nativeIdeId = "11111111-1111-4111-8111-111111111111";
+        const fallbackIdeId = "22222222-2222-4222-8222-222222222222";
+        const globalCliId = "33333333-3333-4333-8333-333333333333";
+
+        const nativeTranscriptPath = writeAgyTranscript(
+          ideRoot,
+          nativeIdeId,
+          "transcript_full.jsonl",
+          [
+            {
+              type: "USER_INPUT",
+              content: "<USER_REQUEST>\nAudit auth\n</USER_REQUEST>",
+              created_at: "2026-12-01T10:00:00.000Z",
+            },
+            {
+              type: "PLANNER_RESPONSE",
+              thinking: "Inspect tokens",
+              content: "Auth verified.",
+              created_at: "2026-12-01T10:01:00.000Z",
+            },
+          ],
+        );
+        NodeFS.mkdirSync(NodePath.join(ideRoot, "annotations"), { recursive: true });
+        NodeFS.writeFileSync(
+          NodePath.join(ideRoot, "annotations", `${nativeIdeId}.pbtxt`),
+          "step: 1\n",
+          "utf8",
+        );
+        const nativeDbPath = writeAgySessionDb(ideRoot, nativeIdeId, "source-v1");
+        const nativeTimeSec = Date.parse("2026-12-01T10:01:00.000Z") / 1000;
+        NodeFS.utimesSync(nativeTranscriptPath, nativeTimeSec, nativeTimeSec);
+        NodeFS.utimesSync(nativeDbPath, nativeTimeSec, nativeTimeSec);
+
+        const fallbackTranscriptPath = writeAgyTranscript(
+          ideRoot,
+          fallbackIdeId,
+          "transcript.jsonl",
+          [
+            {
+              type: "USER_INPUT",
+              content: "History only prompt",
+              created_at: "2026-12-01T09:00:00.000Z",
+            },
+            {
+              type: "PLANNER_RESPONSE",
+              content: "History only answer",
+              created_at: "2026-12-01T09:01:00.000Z",
+            },
+          ],
+        );
+        const fallbackTimeSec = Date.parse("2026-12-01T09:01:00.000Z") / 1000;
+        NodeFS.utimesSync(fallbackTranscriptPath, fallbackTimeSec, fallbackTimeSec);
+
+        writeAgySummaryDb(ideRoot, [
+          {
+            id: nativeIdeId,
+            title: "Audit auth",
+            lastModifiedTime: "2026-12-01T10:01:00.000Z",
+            workspaceUris: JSON.stringify([workspaceUri]),
+          },
+          {
+            id: fallbackIdeId,
+            title: "History only",
+            lastModifiedTime: "2026-12-01T09:01:00.000Z",
+            workspaceUris: JSON.stringify([workspaceUri]),
+          },
+        ]);
+
+        writeAgyTranscript(cliRoot, globalCliId, "transcript.jsonl", [
+          {
+            type: "USER_INPUT",
+            content: "Explain WAL checkpoints",
+            created_at: "2026-12-01T08:00:00.000Z",
+          },
+          {
+            type: "PLANNER_RESPONSE",
+            thinking: "Summarize frames",
+            content: "WAL copies frames.",
+            created_at: "2026-12-01T08:01:00.000Z",
+          },
+        ]);
+        writeAgySummaryDb(cliRoot, [
+          {
+            id: globalCliId,
+            title: "Explain WAL checkpoints",
+            lastModifiedTime: "2026-12-01T08:01:00.000Z",
+            workspaceUris: "",
+          },
+        ]);
+
+        const instanceId = ProviderInstanceId.make("antigravity");
+        const { importer, stateDir } = yield* buildAntigravityHarness({
+          home,
+          stateBaseDir,
+          workspaceRoot: workspace,
+        });
+
+        // 1. Batch import picks up both workspace-bound sessions (Option B + Option A).
+        expect(yield* importer.importRecentAgentThreads({ projectId })).toEqual({
+          importedCount: 2,
+          skippedCount: 0,
+        });
+
+        const nativeThreadId = ThreadId.make(`import:${instanceId}:${nativeIdeId}`);
+        const fallbackThreadId = ThreadId.make(`import:${instanceId}:${fallbackIdeId}`);
+        const nativeRecords = yield* projections.getThreadRecords(nativeThreadId, [
+          "messages",
+          "turnItems",
+          "providerThreads",
+        ]);
+        expect(nativeRecords.thread.activeProviderThreadId).not.toBeNull();
+        expect(nativeRecords.providerThreads[0]?.nativeThreadRef).toEqual({
+          driver: "antigravity",
+          nativeId: nativeIdeId,
+          strength: "strong",
+        });
+        expect(
+          nativeRecords.turnItems
+            .toSorted((left, right) => left.ordinal - right.ordinal)
+            .map((item) => item.type),
+        ).toEqual(["user_message", "reasoning", "assistant_message"]);
+
+        const clonedProfileDir = resolveAntigravityAcpProfileDirectory(stateDir, instanceId);
+        const clonedDbPath = NodePath.join(clonedProfileDir, "conversations", `${nativeIdeId}.db`);
+        expect(readMarkerFromDb(clonedDbPath)).toBe("source-v1");
+        expect(
+          NodeFS.existsSync(NodePath.join(clonedProfileDir, "annotations", `${nativeIdeId}.pbtxt`)),
+        ).toBe(true);
+
+        const nativeRuntime = Option.getOrThrow(
+          yield* runtimes.getByThreadId({ threadId: nativeThreadId }),
+        );
+        expect(nativeRuntime.resumeCursor).toEqual({ threadId: nativeIdeId });
+
+        // Option A fallback when source .db is missing.
+        const fallbackRecords = yield* projections.getThreadRecords(fallbackThreadId, [
+          "messages",
+          "providerThreads",
+        ]);
+        expect(fallbackRecords.thread.activeProviderThreadId).toBeNull();
+        expect(fallbackRecords.providerThreads).toHaveLength(0);
+        const fallbackRuntime = Option.getOrThrow(
+          yield* runtimes.getByThreadId({ threadId: fallbackThreadId }),
+        );
+        expect(fallbackRuntime.resumeCursor).toBeNull();
+
+        // 2. Append messages to transcript when runs.length === 0 -> selective re-import updates thread + refreshes DB.
+        NodeFS.writeFileSync(
+          nativeTranscriptPath,
+          [
+            {
+              type: "USER_INPUT",
+              content: "<USER_REQUEST>\nAudit auth\n</USER_REQUEST>",
+              created_at: "2026-12-01T10:00:00.000Z",
+            },
+            {
+              type: "PLANNER_RESPONSE",
+              thinking: "Inspect tokens",
+              content: "Auth verified.",
+              created_at: "2026-12-01T10:01:00.000Z",
+            },
+            {
+              type: "USER_INPUT",
+              content: "Any edge cases?",
+              created_at: "2026-12-01T10:05:00.000Z",
+            },
+            {
+              type: "PLANNER_RESPONSE",
+              thinking: "Check clock skew",
+              content: "Allow 30s leeway.",
+              created_at: "2026-12-01T10:06:00.000Z",
+            },
+          ]
+            .map((line) => JSON.stringify(line))
+            .join("\n") + "\n",
+          "utf8",
+        );
+        writeAgySessionDb(ideRoot, nativeIdeId, "source-v2");
+
+        const updateResult = yield* importer.importAntigravitySessions({
+          projectId,
+          providerInstanceId: instanceId,
+          selections: [{ conversationId: nativeIdeId, surface: "ide" }],
+        });
+        expect(updateResult.updatedCount).toBe(1);
+        expect(readMarkerFromDb(clonedDbPath)).toBe("source-v2");
+
+        const updatedItems = (yield* projections.getThreadRecords(nativeThreadId, [
+          "turnItems",
+        ])).turnItems.toSorted((left, right) => left.ordinal - right.ordinal);
+        expect(updatedItems.map((item) => item.type)).toEqual([
+          "user_message",
+          "reasoning",
+          "assistant_message",
+          "user_message",
+          "reasoning",
+          "assistant_message",
+        ]);
+
+        // 3. Seed a local T3 run; mark cloned DB locally so we verify re-import never overwrites a live session's DB.
+        const clonedEditDb = new NodeSqlite.DatabaseSync(clonedDbPath);
+        try {
+          clonedEditDb.prepare("UPDATE agy_marker SET value = ?").run("t3-live-session");
+        } finally {
+          clonedEditDb.close();
+        }
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make(`${nativeThreadId}:live-run`),
+              type: "run.updated",
+              threadId: nativeThreadId,
+              occurredAt: now,
+              payload: {
+                id: RunId.make(`${nativeThreadId}:live-run`),
+                threadId: nativeThreadId,
+                ordinal: 1,
+                providerInstanceId: instanceId,
+                modelSelection: nativeRecords.thread.modelSelection,
+                providerThreadId: nativeRecords.thread.activeProviderThreadId,
+                userMessageId: MessageId.make(`${nativeThreadId}:live-prompt`),
+                rootNodeId: null,
+                activeAttemptId: null,
+                status: "completed",
+                requestedAt: now,
+                startedAt: now,
+                completedAt: now,
+                checkpointId: null,
+                contextHandoffId: null,
+              },
+            },
+          ],
+        });
+
+        const unchangedOnLive = yield* importer.importAntigravitySessions({
+          projectId,
+          providerInstanceId: instanceId,
+          selections: [{ conversationId: nativeIdeId, surface: "ide" }],
+        });
+        expect(unchangedOnLive.alreadyImportedCount).toBe(1);
+        expect(readMarkerFromDb(clonedDbPath)).toBe("t3-live-session");
+
+        // Growing the external transcript after a live run must fail cleanly without clobbering cloned DB.
+        NodeFS.appendFileSync(
+          nativeTranscriptPath,
+          JSON.stringify({
+            type: "USER_INPUT",
+            content: "External continuation",
+            created_at: "2026-12-01T10:10:00.000Z",
+          }) + "\n",
+          "utf8",
+        );
+        const grownOnLive = yield* importer.importAntigravitySessions({
+          projectId,
+          providerInstanceId: instanceId,
+          selections: [{ conversationId: nativeIdeId, surface: "ide" }],
+        });
+        expect(grownOnLive.failedCount).toBe(1);
+        expect(readMarkerFromDb(clonedDbPath)).toBe("t3-live-session");
+
+        // 4. List returns workspace-less CLI conversation; selective import pulls it into the chosen T3 project.
+        const listedBefore = yield* importer.listAntigravitySessions({
+          providerInstanceId: instanceId,
+        });
+        const cliSummary = listedBefore.conversations.find(
+          (entry) => entry.conversationId === globalCliId,
+        );
+        expect(cliSummary).toMatchObject({
+          surface: "cli",
+          workspacePath: null,
+          hasNativeDb: false,
+          importedThreadId: null,
+          importedProjectId: null,
+        });
+
+        const selectiveImport = yield* importer.importAntigravitySessions({
+          projectId,
+          providerInstanceId: instanceId,
+          selections: [{ conversationId: globalCliId, surface: "cli" }],
+        });
+        expect(selectiveImport).toMatchObject({
+          importedCount: 1,
+          failedCount: 0,
+        });
+        const importedCliThreadId = selectiveImport.results[0]?.threadId;
+        expect(importedCliThreadId).toBe(ThreadId.make(`import:${instanceId}:${globalCliId}`));
+
+        const listedAfter = yield* importer.listAntigravitySessions({
+          providerInstanceId: instanceId,
+        });
+        expect(
+          listedAfter.conversations.find((entry) => entry.conversationId === globalCliId),
+        ).toMatchObject({
+          importedThreadId: importedCliThreadId,
+          importedProjectId: projectId,
+        });
+      }).pipe(Effect.scoped, Effect.provide(Layer.merge(persistence, NodeServices.layer))),
+  );
+
+  it.effect(
+    "allows re-importing a deleted Antigravity thread into a different project and refreshes runtime cwd",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-12-01T12:00:00.000Z"));
+        const fs = yield* FileSystem.FileSystem;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+        const sink = yield* EventSink.EventSinkV2;
+
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-reimport-proj-" });
+        const home = NodePath.join(root, "home");
+        const stateBaseDir = NodePath.join(root, "state-base");
+        const workspaceA = NodePath.join(root, "project-a");
+        const workspaceB = NodePath.join(root, "project-b");
+        NodeFS.mkdirSync(home, { recursive: true });
+        NodeFS.mkdirSync(workspaceA, { recursive: true });
+        NodeFS.mkdirSync(workspaceB, { recursive: true });
+
+        const ideRoot = NodePath.join(home, ".gemini", "antigravity");
+        const convId = "44444444-4444-4444-8444-444444444444";
+        writeAgyTranscript(ideRoot, convId, "transcript_full.jsonl", [
+          {
+            type: "USER_INPUT",
+            content: "Move me to project B",
+            created_at: "2026-12-01T10:00:00.000Z",
+          },
+          { type: "PLANNER_RESPONSE", content: "Moved.", created_at: "2026-12-01T10:01:00.000Z" },
+        ]);
+        writeAgySessionDb(ideRoot, convId, "v1");
+        writeAgySummaryDb(ideRoot, [
+          {
+            id: convId,
+            title: "Move me to project B",
+            lastModifiedTime: "2026-12-01T10:01:00.000Z",
+            workspaceUris: JSON.stringify([NodeURL.pathToFileURL(workspaceB).href]),
+          },
+        ]);
+
+        const projectBId = ProjectId.make("project-b-id");
+        const instanceId = ProviderInstanceId.make("antigravity");
+        const { importer } = yield* buildAntigravityHarness({
+          home,
+          stateBaseDir,
+          workspaceRoot: workspaceA,
+          extraProjects: [{ id: projectBId, title: "Project B", workspaceRoot: workspaceB }],
+        });
+
+        const firstImport = yield* importer.importAntigravitySessions({
+          projectId,
+          providerInstanceId: instanceId,
+          selections: [{ conversationId: convId, surface: "ide" }],
+        });
+        expect(firstImport.importedCount).toBe(1);
+        const threadId = firstImport.results[0]!.threadId!;
+
+        // Delete the thread from project A, then re-import it into project B.
+        const { thread } = yield* projections.getThreadRecords(threadId, []);
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make(`${threadId}:deleted-before-move`),
+              type: "thread.deleted",
+              threadId,
+              providerInstanceId: thread.providerInstanceId,
+              occurredAt: now,
+              payload: { ...thread, deletedAt: now, updatedAt: now },
+            },
+          ],
+        });
+
+        const secondImport = yield* importer.importAntigravitySessions({
+          projectId: projectBId,
+          providerInstanceId: instanceId,
+          selections: [{ conversationId: convId, surface: "ide" }],
+        });
+        expect(secondImport).toMatchObject({ importedCount: 1, failedCount: 0 });
+
+        const moved = yield* projections.getThread(threadId);
+        expect(moved.deletedAt).toBeNull();
+        expect(moved.projectId).toBe(projectBId);
+        const runtime = Option.getOrThrow(yield* runtimes.getByThreadId({ threadId }));
+        expect(runtime.runtimePayload).toMatchObject({ cwd: workspaceB });
+      }).pipe(Effect.scoped, Effect.provide(Layer.merge(persistence, NodeServices.layer))),
+  );
+});

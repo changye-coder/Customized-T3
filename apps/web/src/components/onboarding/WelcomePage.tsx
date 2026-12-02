@@ -100,6 +100,7 @@ import { terminalEnvironment } from "../../state/terminal";
 import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { getProviderSummary } from "../settings/providerStatus";
+import { AntigravityImportDialog } from "../antigravity/AntigravityImportDialog";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
 import { CodexSetupSection } from "../settings/CodexSetupSection";
@@ -142,7 +143,21 @@ export function WelcomePage({
   const label =
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
     gt("this computer");
-  const agentReady = useWelcomeAgents(environmentId).readyCount > 0;
+  const welcomeAgents = useWelcomeAgents(environmentId);
+  const agentReady = welcomeAgents.readyCount > 0;
+  const hasAntigravityProvider = (welcomeAgents.providers ?? []).some(
+    (provider) => provider.driver === "antigravity",
+  );
+  const [antigravityDialogOpen, setAntigravityDialogOpen] = useState(false);
+  const allProjects = useProjects();
+  const environmentProjects = allProjects
+    .filter((project) => project.environmentId === environmentId)
+    .map((project) => ({
+      id: project.id,
+      title: project.title || splitOnboardingProjectPath(project.workspaceRoot).name,
+      workspaceRoot: project.workspaceRoot,
+      trackedFolders: project.trackedFolders,
+    }));
   // The phone and `t3` on PATH belong to the primary computer, so only it offers them.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
   // The same access Settings → Sharing & access checks.
@@ -314,15 +329,30 @@ export function WelcomePage({
                     projectImport={projectImport}
                     isImporting={isImporting}
                     initiallyReviewing={reviewProjects}
+                    onOpenAntigravityImport={
+                      hasAntigravityProvider ? () => setAntigravityDialogOpen(true) : undefined
+                    }
                   />
                 ) : (
                   <FindProjectsSection
                     environmentId={environmentId}
                     disabled={isImporting}
                     onFind={() => setScanRequested(true)}
+                    onOpenAntigravityImport={
+                      hasAntigravityProvider ? () => setAntigravityDialogOpen(true) : undefined
+                    }
                   />
                 )}
               </div>
+              {hasAntigravityProvider ? (
+                <AntigravityImportDialog
+                  open={antigravityDialogOpen}
+                  onOpenChange={setAntigravityDialogOpen}
+                  environmentId={environmentId}
+                  projects={environmentProjects}
+                  onImported={() => scans[0]?.refresh()}
+                />
+              ) : null}
               {showPhone ? <PhoneSection environmentId={environmentId} /> : null}
             </div>
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
@@ -820,16 +850,19 @@ function FindProjectsSection({
   environmentId,
   disabled,
   onFind,
+  onOpenAntigravityImport,
 }: {
   readonly environmentId: EnvironmentId;
   readonly disabled: boolean;
   readonly onFind: () => void;
+  readonly onOpenAntigravityImport?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const { label: importSourcesLabel, count: importSourceCount } =
     useImportSourcesLabel(environmentId);
   const { providers, serverConfig } = useWelcomeAgents(environmentId);
   const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
+  const canWrite = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const [includeUsage, setIncludeUsage] = useState(true);
   const usageCheckboxId = `welcome-usage-access-${environmentId}`;
   const find = async () => {
@@ -854,7 +887,35 @@ function FindProjectsSection({
       toastManager.add({ type: "error", title: gt("Could not save usage access") });
     }
   };
-  if (importSourceCount === 0) return null;
+  if (importSourceCount === 0) {
+    if (onOpenAntigravityImport === undefined || !canWrite) return null;
+    return (
+      <WelcomeSection title={gt("Projects")}>
+        <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2 py-1">
+          <RowIcon>
+            <FolderSearchIcon className="size-4" />
+          </RowIcon>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium text-foreground">
+              <T>Import Antigravity conversations</T>
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              <T>Import conversations from Antigravity IDE and CLI into T3 projects.</T>
+            </span>
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={onOpenAntigravityImport}
+          >
+            <T>Import Antigravity</T>
+          </Button>
+        </div>
+      </WelcomeSection>
+    );
+  }
   return (
     <WelcomeSection title={gt("Projects")}>
       <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2 py-1">
@@ -872,9 +933,22 @@ function FindProjectsSection({
             </T>
           </span>
         </span>
-        <Button size="sm" variant="outline" disabled={disabled} onClick={() => void find()}>
-          <T>Find my projects</T>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenAntigravityImport !== undefined && canWrite ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={disabled}
+              onClick={onOpenAntigravityImport}
+            >
+              <T>Import Antigravity</T>
+            </Button>
+          ) : null}
+          <Button size="sm" variant="outline" disabled={disabled} onClick={() => void find()}>
+            <T>Find my projects</T>
+          </Button>
+        </div>
       </div>
       <label htmlFor={usageCheckboxId} className="flex items-center gap-3 py-1 ps-8 text-xs">
         <RowIcon>
@@ -901,17 +975,20 @@ function ProjectsSection({
   projectImport,
   isImporting,
   initiallyReviewing,
+  onOpenAntigravityImport,
 }: {
   readonly environmentId: EnvironmentId;
   readonly scan: ReturnType<typeof useProjectScans>[number] | undefined;
   readonly projectImport: ReturnType<typeof useProjectImport>;
   readonly isImporting: boolean;
   readonly initiallyReviewing: boolean;
+  readonly onOpenAntigravityImport?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
   const { label: importSourcesLabel } = useImportSourcesLabel(environmentId);
   const [reviewing, setReviewing] = useState(initiallyReviewing);
+  const [sourceFilter, setSourceFilter] = useState<"all" | AgentSessionSource>("all");
   const {
     canWrite,
     candidates,
@@ -953,16 +1030,76 @@ function ProjectsSection({
     );
   }
   if (candidates.length === 0) {
-    return scan.data?.truncated ? (
+    if (!scan.data?.truncated && (onOpenAntigravityImport === undefined || !canWrite)) {
+      return null;
+    }
+    return (
       <WelcomeSection title={gt("Projects")}>
-        <p className="text-xs leading-10 text-muted-foreground" role="status">
-          {m(SCAN_LIMIT_MESSAGE)}
-        </p>
+        {onOpenAntigravityImport !== undefined && canWrite ? (
+          <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2 py-1">
+            <RowIcon>
+              <FolderSearchIcon className="size-4" />
+            </RowIcon>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium text-foreground">
+                <T>Import Antigravity conversations</T>
+              </span>
+              <span className="block text-xs text-muted-foreground">
+                <T>Import conversations from Antigravity IDE and CLI into T3 projects.</T>
+              </span>
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isImporting}
+              onClick={onOpenAntigravityImport}
+            >
+              <T>Import Antigravity</T>
+            </Button>
+          </div>
+        ) : null}
+        {scan.data?.truncated ? (
+          <p className="text-xs leading-10 text-muted-foreground" role="status">
+            {m(SCAN_LIMIT_MESSAGE)}
+          </p>
+        ) : null}
       </WelcomeSection>
-    ) : null;
+    );
   }
 
   const allKeys = candidates.map((candidate) => candidate.key);
+  const availableSources = AgentSessionSource.literals.filter((source) =>
+    candidates.some((candidate) => candidate.sources.includes(source)),
+  );
+  const activeSourceFilter =
+    sourceFilter !== "all" && !availableSources.includes(sourceFilter) ? "all" : sourceFilter;
+  const visibleCandidates =
+    activeSourceFilter === "all"
+      ? candidates
+      : candidates.filter((candidate) => candidate.sources.includes(activeSourceFilter));
+  const visibleKeys = visibleCandidates.map((candidate) => candidate.key);
+  const visibleSelectedCount = visibleCandidates.filter((candidate) =>
+    selectedKeys.has(candidate.key),
+  ).length;
+  const selectVisible = () => {
+    if (activeSourceFilter === "all") {
+      setSelectedKeys(new Set(allKeys));
+      return;
+    }
+    const next = new Set(selectedKeys);
+    for (const key of visibleKeys) next.add(key);
+    setSelectedKeys(next);
+  };
+  const clearVisible = () => {
+    if (activeSourceFilter === "all") {
+      setSelectedKeys(new Set());
+      return;
+    }
+    const next = new Set(selectedKeys);
+    for (const key of visibleKeys) next.delete(key);
+    setSelectedKeys(next);
+  };
   // Checking the box picks recent new projects, else any new ones, else everything listed.
   const fresh = candidates.filter(isNew);
   const defaultKeys = (recent.length > 0 ? recent : fresh.length > 0 ? fresh : candidates).map(
@@ -1003,19 +1140,32 @@ function ProjectsSection({
           </span>
         </label>
         {canWrite ? (
-          <Button
-            variant="ghost-muted"
-            size="xs"
-            aria-expanded={reviewing}
-            onClick={() => setReviewing((open) => !open)}
-          >
-            {reviewing
-              ? gt("Hide")
-              : gt("{count, plural, one {Review all {count}} other {Review all {count}}}", {
-                  count: candidates.length,
-                })}
-            <ChevronDownIcon className={cn("size-3.5", reviewing && "rotate-180")} />
-          </Button>
+          <div className="flex items-center gap-1.5">
+            {onOpenAntigravityImport !== undefined ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                disabled={isImporting}
+                onClick={onOpenAntigravityImport}
+              >
+                <T>Import Antigravity</T>
+              </Button>
+            ) : null}
+            <Button
+              variant="ghost-muted"
+              size="xs"
+              aria-expanded={reviewing}
+              onClick={() => setReviewing((open) => !open)}
+            >
+              {reviewing
+                ? gt("Hide")
+                : gt("{count, plural, one {Review all {count}} other {Review all {count}}}", {
+                    count: candidates.length,
+                  })}
+              <ChevronDownIcon className={cn("size-3.5", reviewing && "rotate-180")} />
+            </Button>
+          </div>
         ) : null}
       </div>
       {reviewing && canWrite ? (
@@ -1035,25 +1185,53 @@ function ProjectsSection({
               <Button
                 variant="ghost"
                 size="xs"
-                disabled={selected.length === candidates.length}
-                onClick={() => setSelectedKeys(new Set(allKeys))}
+                disabled={visibleSelectedCount === visibleCandidates.length}
+                onClick={selectVisible}
               >
                 <T>Select all</T>
               </Button>
               <Button
                 variant="ghost"
                 size="xs"
-                disabled={selected.length === 0}
-                onClick={() => setSelectedKeys(new Set())}
+                disabled={visibleSelectedCount === 0}
+                onClick={clearVisible}
               >
                 <T>Select none</T>
               </Button>
             </div>
           </div>
+          {availableSources.length > 1 ? (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1 px-2">
+              <Button
+                type="button"
+                size="xs"
+                variant={activeSourceFilter === "all" ? "secondary" : "ghost-muted"}
+                onClick={() => setSourceFilter("all")}
+              >
+                <T>All</T>
+              </Button>
+              {availableSources.map((source) => (
+                <Button
+                  key={source}
+                  type="button"
+                  size="xs"
+                  variant={activeSourceFilter === source ? "secondary" : "ghost-muted"}
+                  onClick={() => setSourceFilter(source)}
+                >
+                  <ProviderInstanceIcon
+                    driverKind={ProviderDriverKind.make(source)}
+                    displayName={IMPORT_SOURCE_NAMES[source]}
+                    iconClassName="size-3"
+                  />
+                  {IMPORT_SOURCE_NAMES[source]}
+                </Button>
+              ))}
+            </div>
+          ) : null}
           <ScrollArea scrollFade className="mt-1 h-auto max-h-80">
             <div className="space-y-0.5 pr-3">
               <ImportCandidateList
-                candidates={candidates}
+                candidates={visibleCandidates}
                 selectedKeys={selectedKeys}
                 onSelectionChange={setSelectedKeys}
               />
@@ -1874,6 +2052,7 @@ function ImportCandidateList({
     onSelectionChange(next);
   };
   const otherSelected = other.filter((candidate) => selectedKeys.has(candidate.key)).length;
+  const otherSources = [...new Set(other.flatMap((candidate) => candidate.sources))];
   const gt = useGT();
 
   return (
@@ -1887,7 +2066,12 @@ function ImportCandidateList({
         />
       ))}
       {other.length > 0 ? (
-        <Collapsible>
+        <Collapsible
+          defaultOpen={
+            repositories.length === 0 ||
+            other.some((candidate) => candidate.sources.includes("antigravity"))
+          }
+        >
           <div className="flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-muted/40">
             <Checkbox
               checked={otherSelected === other.length}
@@ -1904,10 +2088,28 @@ function ImportCandidateList({
               <span className="truncate text-sm text-muted-foreground">
                 <T>Other folders</T>
               </span>
-              <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
-                {gt("{count, plural, one {{count} folder} other {{count} folders}}", {
-                  count: other.length,
-                })}
+              <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
+                <span className="flex items-center gap-1">
+                  {otherSources.map((source) => (
+                    <span
+                      key={source}
+                      className="flex size-4 items-center justify-center"
+                      role="img"
+                      aria-label={IMPORT_SOURCE_NAMES[source]}
+                    >
+                      <ProviderInstanceIcon
+                        driverKind={ProviderDriverKind.make(source)}
+                        displayName={IMPORT_SOURCE_NAMES[source]}
+                        iconClassName="size-3"
+                      />
+                    </span>
+                  ))}
+                </span>
+                <span>
+                  {gt("{count, plural, one {{count} folder} other {{count} folders}}", {
+                    count: other.length,
+                  })}
+                </span>
               </span>
             </CollapsibleTrigger>
           </div>
@@ -1918,6 +2120,7 @@ function ImportCandidateList({
                 candidate={candidate}
                 path={candidate.path}
                 nested
+                showSources
                 checked={selectedKeys.has(candidate.key)}
                 onCheckedChange={(checked) => setKeys([candidate.key], checked)}
               />
@@ -2008,6 +2211,7 @@ function ImportCandidateRow({
   label,
   path,
   nested = false,
+  showSources,
   checked,
   onCheckedChange,
 }: {
@@ -2015,9 +2219,11 @@ function ImportCandidateRow({
   readonly label?: string;
   readonly path?: string;
   readonly nested?: boolean;
+  readonly showSources?: boolean;
   readonly checked: boolean;
   readonly onCheckedChange: (checked: boolean) => void;
 }) {
+  const displaySources = showSources ?? !nested;
   return (
     <label
       className={cn(
@@ -2040,7 +2246,7 @@ function ImportCandidateRow({
         ) : null}
       </SharedTooltipTrigger>
       <ImportRowMeta
-        sources={nested ? null : candidate.sources}
+        sources={displaySources ? candidate.sources : null}
         threadCount={candidate.threadCount}
         lastActiveAt={candidate.lastActiveAt}
       />
@@ -2052,6 +2258,7 @@ const IMPORT_SOURCE_NAMES: Record<AgentSessionSource, string> = {
   claudeAgent: "Claude Code",
   codex: "Codex",
   pi: "Pi",
+  antigravity: "Antigravity",
 };
 // The scan reads only agents that are turned on, so name only those.
 function useImportSourcesLabel(environmentId: EnvironmentId) {
@@ -2087,7 +2294,7 @@ function ImportRowMeta({
         ? gt("now", { $context: "relative time" })
         : relative.value;
   return (
-    <span className="ml-auto grid shrink-0 grid-cols-[1rem_1rem_1rem_2.5rem_2.25rem] items-center gap-x-1 text-xs text-muted-foreground tabular-nums">
+    <span className="ml-auto grid shrink-0 grid-cols-[1rem_1rem_1rem_1rem_2.5rem_2.25rem] items-center gap-x-1 text-xs text-muted-foreground tabular-nums">
       {AgentSessionSource.literals.map((source) => (
         <span key={source} className="flex size-4 items-center justify-center">
           {sources?.includes(source) ? (

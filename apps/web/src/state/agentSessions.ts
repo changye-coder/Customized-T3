@@ -17,3 +17,13 @@ export const agentSessionImport = createEnvironmentRpcCommand(connectionAtomRunt
   label: "environment-data:agent-sessions:import",
   tag: WS_METHODS.agentSessionsImport,
 });
+
+export const antigravitySessionsList = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:agent-sessions:list-antigravity",
+  tag: WS_METHODS.agentSessionsListAntigravity,
+});
+
+export const antigravitySessionsImport = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:agent-sessions:import-antigravity",
+  tag: WS_METHODS.agentSessionsImportAntigravity,
+});
