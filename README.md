@@ -8,11 +8,11 @@
 
 <p align="center">
   基于开源项目 <a href="https://github.com/pingdotgg/t3code">pingdotgg/t3code</a> 的<strong>非官方自用/协作定制版</strong>（与 T3 Tools, Inc. 无关联或背书关系）。<br />
-  隐私遥测默认彻底关闭 · 保留 Antigravity Build/Plan 模式切换 · 提供干净直连版 Android APK（支持 Tailscale / 局域网直连）
+  隐私遥测默认彻底关闭 · Antigravity IDE/CLI 历史会话导入与 Build/Plan 切换 · 实时 Token 速率与缓存命中率 · 干净直连版 Android APK
 </p>
 
 <p align="center">
-  <a href="https://github.com/changye-coder/Customized-T3/releases/tag/0.1.13"><strong>下载 Windows 安装包 (v0.1.13)</strong></a> ·
+  <a href="https://github.com/changye-coder/Customized-T3/releases/tag/0.1.13-r2"><strong>下载 Windows 安装包 (v0.1.13-r2)</strong></a> ·
   <a href="https://github.com/changye-coder/Customized-T3/releases/tag/android-clean-20261129-2eaf774327"><strong>下载 Android 干净版 APK</strong></a> ·
   <a href="https://github.com/changye-coder/Customized-T3/releases">全部 Releases</a> ·
   <a href="./docs/README.md">文档</a>
@@ -27,9 +27,11 @@
 ## 本定制版主要改动（基于上游 `0.1.13`）
 
 - **隐私加固（默认彻底禁发）**：桌面端、服务端与移动端所有产品遥测、连接追踪、崩溃上报与设备分析标识均改为**默认关闭**（`T3CODE_TELEMETRY_ENABLED=false`），未显式开启时绝不向外部上报，也不在磁盘生成匿名追踪 ID。
-- **Antigravity 增强与合规同步**：
+- **Antigravity 增强与历史会话导入**：
+  - **IDE / CLI 历史会话导入**：自动发现本地 Antigravity IDE / 2.0 App 与 CLI 历史会话，通过 SQLite 只读备份与完整性校验克隆原生会话状态（支持导入后直接续聊，不可用时自动降级为纯历史只读模式），默认按原工作区自动匹配/创建项目，并支持欢迎页按 Agent 来源筛选及侧栏/设置多入口导入；
   - 保留 **Build / Plan 界面模式切换**（并修复切换后发送仍沿用旧模式的问题）；
   - 已同步上游 `0.1.13` 全部 Antigravity / ACP 改进：可选 T3 MCP 工具按需延迟加载（大幅省上下文 Token）、中途插话 404 与原生会话丢失自动恢复、静默流/子 Agent 空闲防卡死、保留宿主 `TEMP/TMP`、`AGY_CLI_DISABLE_AUTO_UPDATE=true`、移除 `zed` 伪装并停用内部配额探测（需 `agy >= 1.5.1`）。
+- **实时 Token 速率与提示词缓存命中率**：支持查看实时 Token 输出速率与提示词缓存命中率统计。
 - **干净直连版 Android APK**：独立包名 `com.t3tools.t3code.custom`（应用名 **T3 Code Clean**，可与官方版共存），原生层彻底剔除 `expo-observe`，移除 Axiom / Expo OTA / Relay 端点，使用自定义私有正式密钥签名，支持 Tailscale / 局域网扫码直连电脑端。
 
 ## 下载与安装（本仓库定制版）
@@ -38,9 +40,9 @@
 
 ### Windows 桌面端（推荐）
 
-前往本仓库 **[Releases · `0.1.13`](https://github.com/changye-coder/Customized-T3/releases/tag/0.1.13)** 下载安装包（直接覆盖安装即可，保留历史会话与配对配置）：
+前往本仓库 **[Releases · `0.1.13-r2`](https://github.com/changye-coder/Customized-T3/releases/tag/0.1.13-r2)** 下载安装包（直接覆盖安装即可，保留历史会话与配对配置）：
 
-- 直链下载：[`T3-Code-0.1.13-x64.exe`](https://github.com/changye-coder/Customized-T3/releases/download/0.1.13/T3-Code-0.1.13-x64.exe)
+- 直链下载：[`T3-Code-0.1.13-x64.exe`](https://github.com/changye-coder/Customized-T3/releases/download/0.1.13-r2/T3-Code-0.1.13-x64.exe)
 
 ### Android 手机端（干净直连版）
 
