@@ -2,6 +2,7 @@ import {
   AuthProvidersManageScope,
   type EnvironmentId,
   type ProviderInstanceId,
+  type ScopedThreadRef,
   type ServerProvider,
   type ServerProviderUsageLimits,
   type ServerProviderUsageWindow,
@@ -31,6 +32,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
+import { ThreadDetailsTokenMetricsRows, useThreadTokenMetrics } from "./ThreadDetailsTokenMetrics";
 import {
   nextPoolReset,
   poolSources,
@@ -178,22 +180,32 @@ function UsageAccessRow({
   );
 }
 
-/** The thread's context window. The bar fills as context is used; the tick marks auto-compaction. */
-export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowSnapshot }) {
-  const maxTokens = usage.maxTokens != null && usage.maxTokens > 0 ? usage.maxTokens : null;
+/** The thread's context window, live token throughput, and prompt cache hit rate. */
+export function ThreadDetailsContext({
+  usage,
+  threadRef = null,
+}: {
+  readonly usage: ContextWindowSnapshot | null;
+  readonly threadRef?: ScopedThreadRef | null;
+}) {
+  const tokenMetrics = useThreadTokenMetrics(threadRef);
+  const gt = useGT();
+  const m = useMessages();
+  const locale = useLocale();
+  if (usage === null && tokenMetrics === null) return null;
+
+  const maxTokens =
+    usage != null && usage.maxTokens != null && usage.maxTokens > 0 ? usage.maxTokens : null;
   const used =
-    maxTokens !== null && usage.usedPercentage !== null
+    usage !== null && maxTokens !== null && usage.usedPercentage !== null
       ? Math.round(Math.max(0, Math.min(100, usage.usedPercentage)))
       : null;
-  const threshold = usage.autoCompactThreshold ?? null;
+  const threshold = usage?.autoCompactThreshold ?? null;
   const tick =
     maxTokens !== null && threshold !== null && threshold > 0 && threshold < maxTokens
       ? (threshold / maxTokens) * 100
       : null;
-  const gt = useGT();
-  const m = useMessages();
-  const locale = useLocale();
-  const usedTokens = formatContextWindowTokens(usage.usedTokens);
+  const usedTokens = usage !== null ? formatContextWindowTokens(usage.usedTokens) : null;
   return (
     <ThreadDetailsSection
       headingId="thread-details-context-heading"
@@ -201,45 +213,48 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
       showHeading={false}
     >
       <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
-        <UsageRow
-          label={gt("Context", { $context: "context window row label" })}
-          fill={used}
-          tone={used === null ? null : used >= 90 ? "error" : used >= 80 ? "warning" : null}
-          tick={tick}
-          muted
-          value={
-            maxTokens !== null
-              ? `${usedTokens} / ${formatContextWindowTokens(maxTokens)}`
-              : usedTokens
-          }
-          ariaValue={
-            used !== null
-              ? gt("{used}% used", { used })
-              : gt("{usedTokens} tokens used", { usedTokens })
-          }
-          tooltip={
-            <>
-              <span className="text-foreground">
-                {used !== null
-                  ? gt("Context: {used}% used", { used })
-                  : gt("Context: {usedTokens} tokens used", { usedTokens })}
-              </span>
-              {maxTokens !== null ? (
-                <span className="text-muted-foreground">
-                  {gt("{used} of {max} tokens", {
-                    used: usage.usedTokens.toLocaleString(locale),
-                    max: maxTokens.toLocaleString(locale),
-                  })}
+        {usage !== null && usedTokens !== null ? (
+          <UsageRow
+            label={gt("Context", { $context: "context window row label" })}
+            fill={used}
+            tone={used === null ? null : used >= 90 ? "error" : used >= 80 ? "warning" : null}
+            tick={tick}
+            muted
+            value={
+              maxTokens !== null
+                ? `${usedTokens} / ${formatContextWindowTokens(maxTokens)}`
+                : usedTokens
+            }
+            ariaValue={
+              used !== null
+                ? gt("{used}% used", { used })
+                : gt("{usedTokens} tokens used", { usedTokens })
+            }
+            tooltip={
+              <>
+                <span className="text-foreground">
+                  {used !== null
+                    ? gt("Context: {used}% used", { used })
+                    : gt("Context: {usedTokens} tokens used", { usedTokens })}
                 </span>
-              ) : null}
-              {threshold !== null && threshold > 0 ? (
-                <span className="text-muted-foreground">
-                  {formatContextWindowCompactionMessage(threshold, m)}
-                </span>
-              ) : null}
-            </>
-          }
-        />
+                {maxTokens !== null ? (
+                  <span className="text-muted-foreground">
+                    {gt("{used} of {max} tokens", {
+                      used: usage.usedTokens.toLocaleString(locale),
+                      max: maxTokens.toLocaleString(locale),
+                    })}
+                  </span>
+                ) : null}
+                {threshold !== null && threshold > 0 ? (
+                  <span className="text-muted-foreground">
+                    {formatContextWindowCompactionMessage(threshold, m)}
+                  </span>
+                ) : null}
+              </>
+            }
+          />
+        ) : null}
+        <ThreadDetailsTokenMetricsRows metrics={tokenMetrics} />
       </div>
     </ThreadDetailsSection>
   );
