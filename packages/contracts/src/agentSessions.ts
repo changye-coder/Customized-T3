@@ -1,8 +1,14 @@
 import * as Schema from "effect/Schema";
-import { IsoDateTime, NonNegativeInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  IsoDateTime,
+  NonNegativeInt,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
-export const AgentSessionSource = Schema.Literals(["claudeAgent", "codex", "pi"]);
+export const AgentSessionSource = Schema.Literals(["claudeAgent", "codex", "pi", "antigravity"]);
 export type AgentSessionSource = typeof AgentSessionSource.Type;
 
 export const AgentSessionImportSource = Schema.Struct({
@@ -89,3 +95,66 @@ export class AgentSessionScanError extends Schema.TaggedError<AgentSessionScanEr
     return `Failed to scan agent sessions during ${this.operation}.`;
   }
 }
+
+export const AntigravityConversationSurface = Schema.Literals(["ide", "cli"]);
+export type AntigravityConversationSurface = typeof AntigravityConversationSurface.Type;
+
+export const AntigravityConversationSummary = Schema.Struct({
+  conversationId: TrimmedNonEmptyString,
+  surface: AntigravityConversationSurface,
+  title: TrimmedNonEmptyString,
+  preview: Schema.String,
+  workspacePath: Schema.NullOr(TrimmedNonEmptyString),
+  updatedAt: IsoDateTime,
+  stepCount: NonNegativeInt,
+  lastModel: Schema.NullOr(Schema.String),
+  hasNativeDb: Schema.Boolean,
+  importedThreadId: Schema.NullOr(ThreadId),
+  importedProjectId: Schema.NullOr(ProjectId),
+});
+export type AntigravityConversationSummary = typeof AntigravityConversationSummary.Type;
+
+export const AntigravitySessionsListInput = Schema.Struct({
+  providerInstanceId: Schema.optional(ProviderInstanceId),
+});
+export type AntigravitySessionsListInput = typeof AntigravitySessionsListInput.Type;
+
+export const AntigravitySessionsListResult = Schema.Struct({
+  conversations: Schema.Array(AntigravityConversationSummary),
+  providerInstanceId: ProviderInstanceId,
+  scannedAt: IsoDateTime,
+});
+export type AntigravitySessionsListResult = typeof AntigravitySessionsListResult.Type;
+
+export const AntigravitySessionSelection = Schema.Struct({
+  conversationId: TrimmedNonEmptyString,
+  surface: AntigravityConversationSurface,
+});
+export type AntigravitySessionSelection = typeof AntigravitySessionSelection.Type;
+
+export const AntigravitySessionsImportInput = Schema.Struct({
+  projectId: ProjectId,
+  providerInstanceId: Schema.optional(ProviderInstanceId),
+  selections: Schema.NonEmptyArray(AntigravitySessionSelection),
+});
+export type AntigravitySessionsImportInput = typeof AntigravitySessionsImportInput.Type;
+
+export const AntigravitySessionImportItemResult = Schema.Struct({
+  conversationId: TrimmedNonEmptyString,
+  surface: AntigravityConversationSurface,
+  threadId: Schema.NullOr(ThreadId),
+  status: Schema.Literals(["imported", "updated", "already_imported", "failed"]),
+  nativeResumable: Schema.Boolean,
+  error: Schema.optional(Schema.String),
+});
+export type AntigravitySessionImportItemResult = typeof AntigravitySessionImportItemResult.Type;
+
+export const AntigravitySessionsImportResult = Schema.Struct({
+  providerInstanceId: ProviderInstanceId,
+  results: Schema.Array(AntigravitySessionImportItemResult),
+  importedCount: NonNegativeInt,
+  updatedCount: NonNegativeInt,
+  alreadyImportedCount: NonNegativeInt,
+  failedCount: NonNegativeInt,
+});
+export type AntigravitySessionsImportResult = typeof AntigravitySessionsImportResult.Type;

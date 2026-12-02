@@ -133,6 +133,10 @@ import {
   AgentSessionScanInput,
   AgentSessionScanResult,
   AgentSessionScanError,
+  AntigravitySessionsImportInput,
+  AntigravitySessionsImportResult,
+  AntigravitySessionsListInput,
+  AntigravitySessionsListResult,
 } from "./agentSessions.ts";
 import {
   AssetAccessError,
@@ -527,6 +531,8 @@ export const WS_METHODS = {
   filesystemGetMetadata: "filesystem.getMetadata",
   agentSessionsScan: "agentSessions.scan",
   agentSessionsImport: "agentSessions.import",
+  agentSessionsListAntigravity: "agentSessions.listAntigravity",
+  agentSessionsImportAntigravity: "agentSessions.importAntigravity",
   assetsCreateUrl: "assets.createUrl",
   assetsPersistChatAttachments: "assets.persistChatAttachments",
   attachmentsCreateUploadUrl: "attachments.createUploadUrl",
@@ -1856,6 +1862,22 @@ const WsAgentSessionsImportRpc = Rpc.make(WS_METHODS.agentSessionsImport, {
   ]),
 });
 
+const WsAgentSessionsListAntigravityRpc = Rpc.make(WS_METHODS.agentSessionsListAntigravity, {
+  payload: AntigravitySessionsListInput,
+  success: AntigravitySessionsListResult,
+  error: Schema.Union([AgentSessionScanError, EnvironmentAuthorizationError]),
+});
+
+const WsAgentSessionsImportAntigravityRpc = Rpc.make(WS_METHODS.agentSessionsImportAntigravity, {
+  payload: AntigravitySessionsImportInput,
+  success: AntigravitySessionsImportResult,
+  error: Schema.Union([
+    AgentSessionImportProjectNotFoundError,
+    AgentSessionScanError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
 const WsAssetsCreateUrlRpc = Rpc.make(WS_METHODS.assetsCreateUrl, {
   payload: AssetCreateUrlInput,
   success: AssetCreateUrlResult,
@@ -2766,6 +2788,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsFilesystemGetMetadataRpc,
   WsAgentSessionsScanRpc,
   WsAgentSessionsImportRpc,
+  WsAgentSessionsListAntigravityRpc,
+  WsAgentSessionsImportAntigravityRpc,
   WsAssetsCreateUrlRpc,
   WsAssetsPersistChatAttachmentsRpc,
   WsAttachmentsCreateUploadUrlRpc,

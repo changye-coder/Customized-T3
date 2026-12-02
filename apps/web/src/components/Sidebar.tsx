@@ -3,6 +3,7 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
+import { AntigravityImportDialog } from "./antigravity/AntigravityImportDialog";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
   dropThreadContext,
@@ -1072,6 +1073,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const connectedEnvironmentIds = useConnectedEnvironmentIds();
   const queuePendingFileDrop = useSidebarPendingFileDropStore((s) => s.queuePendingFileDrop);
   const clearPendingFileDrop = useSidebarPendingFileDropStore((s) => s.clearPendingFileDrop);
+  const [antigravityImportTarget, setAntigravityImportTarget] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly projectId: ProjectId;
+  } | null>(null);
   const [renamingThreadRef, setRenamingThreadRef] = useState<ScopedThreadRef | null>(null);
   const canOperateRenamingThread = useEnvironmentScope(
     renamingThreadRef?.environmentId ?? null,
@@ -1321,11 +1326,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ) => {
       const api = readLocalApi();
       if (!api) return;
+      const importMember =
+        group.memberProjects.find((member) =>
+          readEnvironmentScope(member.environmentId, AuthOrchestrationOperateScope),
+        ) ?? group.memberProjects[0];
+      const canImportAntigravity =
+        importMember !== undefined &&
+        readEnvironmentScope(importMember.environmentId, AuthOrchestrationOperateScope);
       void (async () => {
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             [
               { id: "new-thread", label: gt("New thread") },
+              {
+                id: "import-antigravity",
+                label: gt("Import Antigravity conversations"),
+                disabled: !canImportAntigravity,
+              },
               { id: "copy-path", label: gt("Copy path") },
               ...(canPinProject(group)
                 ? [
@@ -1344,6 +1361,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         switch (clicked.value) {
           case "new-thread":
             startThreadInProjectFolder(group);
+            return;
+          case "import-antigravity":
+            if (importMember !== undefined) {
+              setAntigravityImportTarget({
+                environmentId: importMember.environmentId,
+                projectId: importMember.id,
+              });
+            }
             return;
           case "copy-path":
             copyPathToClipboard(group.workspaceRoot, { path: group.workspaceRoot });
@@ -3902,6 +3927,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         </SidebarGroup>
       </SidebarContent>
       <SidebarChromeFooter />
+      {antigravityImportTarget !== null ? (
+        <AntigravityImportDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setAntigravityImportTarget(null);
+          }}
+          environmentId={antigravityImportTarget.environmentId}
+          projects={projects
+            .filter((project) => project.environmentId === antigravityImportTarget.environmentId)
+            .map((project) => ({
+              id: project.id,
+              title: project.title,
+              workspaceRoot: project.workspaceRoot,
+              trackedFolders: project.trackedFolders,
+            }))}
+          initialProjectId={antigravityImportTarget.projectId}
+          onOpenThread={(threadId) => {
+            void navigateToThread(scopeThreadRef(antigravityImportTarget.environmentId, threadId));
+          }}
+        />
+      ) : null}
     </SidebarFolderDrop>
   );
 }

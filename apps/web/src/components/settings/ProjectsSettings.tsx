@@ -1,8 +1,13 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId } from "@t3tools/contracts";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { LayersIcon } from "lucide-react";
+import { useState } from "react";
 
+import { useProjects } from "../../state/entities";
+import { buildThreadRouteParams } from "../../threadRoutes";
+import { AntigravityImportDialog } from "../antigravity/AntigravityImportDialog";
 import { Button } from "../ui/button";
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectSettingsPanel } from "./ProjectSettingsPanel";
@@ -13,7 +18,21 @@ import { ALL_ENVIRONMENTS_VALUE, selectEnvironmentAxis } from "./settingsScopeAx
 
 export function ProjectsSettings() {
   const gt = useGT();
+  const router = useRouter();
+  const projects = useProjects();
+  const [antigravityDialogOpen, setAntigravityDialogOpen] = useState(false);
   const { search: value, scope, selectScope, environment } = useSettingsScope();
+  const environmentProjects =
+    environment === null || environment === undefined
+      ? []
+      : projects
+          .filter((project) => project.environmentId === environment.environmentId)
+          .map((project) => ({
+            id: project.id,
+            title: project.title,
+            workspaceRoot: project.workspaceRoot,
+            trackedFolders: project.trackedFolders,
+          }));
   const unavailable =
     scope.kind === "unavailable" ? (
       <SettingsPageContainer>
@@ -46,14 +65,43 @@ export function ProjectsSettings() {
             title={gt("Import projects and their threads")}
             description={environment.label}
             control={
-              <Button
-                size="sm"
-                variant="outline"
-                render={<Link to="/welcome" hash={`projects:${environment.environmentId}`} />}
-              >
-                <T context="verb, opens a page">Open</T>
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setAntigravityDialogOpen(true)}
+                >
+                  <T>Import Antigravity</T>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  render={<Link to="/welcome" hash={`projects:${environment.environmentId}`} />}
+                >
+                  <T context="verb, opens a page">Open</T>
+                </Button>
+              </div>
             }
+          />
+          <AntigravityImportDialog
+            open={antigravityDialogOpen}
+            onOpenChange={setAntigravityDialogOpen}
+            environmentId={environment.environmentId}
+            projects={environmentProjects}
+            initialProjectId={
+              scope.kind === "project"
+                ? scope.group.memberProjects.find(
+                    (member) => member.environmentId === environment.environmentId,
+                  )?.id
+                : undefined
+            }
+            onOpenThread={(threadId) => {
+              void router.navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(scopeThreadRef(environment.environmentId, threadId)),
+              });
+            }}
           />
         </div>
       ) : null}
