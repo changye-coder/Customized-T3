@@ -197,7 +197,7 @@ function CrashReportsSetting() {
         />
         {saveFailed ? (
           <Text className="px-4 pb-3 text-xs text-danger-foreground">
-            {gt("Could not save this setting. Try again.")}
+            {gt`Could not save this setting. Try again.`}
           </Text>
         ) : null}
       </SettingsSection>
