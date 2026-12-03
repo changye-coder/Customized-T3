@@ -785,7 +785,12 @@ const make = Effect.gen(function* () {
         ).pipe(Option.flatMapNullishOr((payload) => payload.importedTranscripts));
         if (Option.isNone(imported)) continue;
         for (const source of imported.value) {
-          if (source.provider !== "antigravity") continue;
+          if (
+            source.provider !== "antigravity" ||
+            source.providerInstanceId !== providerInstanceId
+          ) {
+            continue;
+          }
           const existingList = importedThreadsBySessionId.get(source.providerSessionId) ?? [];
           if (!existingList.includes(runtime.threadId)) {
             existingList.push(runtime.threadId);

@@ -47,6 +47,20 @@ export function conversationMatchesWorkspace(
   );
 }
 
+export function conversationMatchesProject(
+  workspacePath: string | null,
+  project:
+    | Pick<AntigravityImportProjectOption, "workspaceRoot" | "trackedFolders">
+    | null
+    | undefined,
+): boolean {
+  if (!workspacePath || !project) return false;
+  if (conversationMatchesWorkspace(workspacePath, project.workspaceRoot)) return true;
+  return (project.trackedFolders ?? []).some((folder) =>
+    conversationMatchesWorkspace(workspacePath, folder.path),
+  );
+}
+
 export function findMatchingAntigravityProject(
   projects: ReadonlyArray<AntigravityImportProjectOption>,
   workspacePath: string | null,
@@ -98,7 +112,11 @@ export function filterAntigravityConversations(
     readonly query: string;
     readonly surfaceFilter: AntigravitySurfaceFilter;
     readonly scopeFilter: AntigravityScopeFilter;
-    readonly projectWorkspaceRoot: string | null | undefined;
+    readonly project?:
+      | Pick<AntigravityImportProjectOption, "workspaceRoot" | "trackedFolders">
+      | null
+      | undefined;
+    readonly projectWorkspaceRoot?: string | null | undefined;
   },
 ): ReadonlyArray<AntigravityConversationSummary> {
   const normalizedQuery = filters.query.trim().toLowerCase();
@@ -106,11 +124,14 @@ export function filterAntigravityConversations(
     if (filters.surfaceFilter !== "all" && conversation.surface !== filters.surfaceFilter) {
       return false;
     }
-    if (
-      filters.scopeFilter === "matching_project" &&
-      !conversationMatchesWorkspace(conversation.workspacePath, filters.projectWorkspaceRoot)
-    ) {
-      return false;
+    if (filters.scopeFilter === "matching_project") {
+      const matchesProject =
+        filters.project !== undefined
+          ? conversationMatchesProject(conversation.workspacePath, filters.project)
+          : conversationMatchesWorkspace(conversation.workspacePath, filters.projectWorkspaceRoot);
+      if (!matchesProject) {
+        return false;
+      }
     }
     if (filters.scopeFilter === "no_workspace" && conversation.workspacePath !== null) {
       return false;

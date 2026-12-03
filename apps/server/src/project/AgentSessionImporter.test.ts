@@ -1420,6 +1420,10 @@ describe("AgentSessionImporter Antigravity", () => {
       readonly title: string;
       readonly workspaceRoot: string;
     }>;
+    readonly extraAntigravityInstances?: ReadonlyArray<{
+      readonly instanceId: ProviderInstanceId;
+      readonly home: string;
+    }>;
   }) {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const threadCommands = yield* ThreadCommandExecutor.make;
@@ -1485,6 +1489,20 @@ describe("AgentSessionImporter Antigravity", () => {
             enabled: true,
             config: {},
           },
+          ...Object.fromEntries(
+            (input.extraAntigravityInstances ?? []).map((entry) => [
+              entry.instanceId,
+              {
+                driver: ProviderDriverKind.make("antigravity"),
+                enabled: true,
+                environment: [
+                  { name: "HOME", value: entry.home, sensitive: false },
+                  { name: "USERPROFILE", value: entry.home, sensitive: false },
+                ],
+                config: {},
+              },
+            ]),
+          ),
         },
       }),
       Layer.succeed(HostProcess.HomeDirectory, input.home),
@@ -1941,6 +1959,117 @@ describe("AgentSessionImporter Antigravity", () => {
         expect(moved.projectId).toBe(projectBId);
         const runtime = Option.getOrThrow(yield* runtimes.getByThreadId({ threadId }));
         expect(runtime.runtimePayload).toMatchObject({ cwd: workspaceB });
+      }).pipe(Effect.scoped, Effect.provide(Layer.merge(persistence, NodeServices.layer))),
+  );
+
+  it.effect(
+    "isolates imported Antigravity conversation status per providerInstanceId when two instances share the same conversationId",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-12-01T12:00:00.000Z"));
+        const fs = yield* FileSystem.FileSystem;
+
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-multi-instance-" });
+        const homeA = NodePath.join(root, "home-a");
+        const homeB = NodePath.join(root, "home-b");
+        const stateBaseDir = NodePath.join(root, "state-base");
+        const workspace = NodePath.join(root, "workspace");
+        NodeFS.mkdirSync(homeA, { recursive: true });
+        NodeFS.mkdirSync(homeB, { recursive: true });
+        NodeFS.mkdirSync(workspace, { recursive: true });
+
+        const sharedConvId = "55555555-5555-4555-8555-555555555555";
+        const ideRootA = NodePath.join(homeA, ".gemini", "antigravity");
+        const ideRootB = NodePath.join(homeB, ".gemini", "antigravity");
+        const workspaceUri = NodeURL.pathToFileURL(workspace).href;
+
+        writeAgyTranscript(ideRootA, sharedConvId, "transcript_full.jsonl", [
+          {
+            type: "USER_INPUT",
+            content: "Instance A prompt",
+            created_at: "2026-12-01T10:00:00.000Z",
+          },
+          {
+            type: "PLANNER_RESPONSE",
+            content: "Instance A answer",
+            created_at: "2026-12-01T10:01:00.000Z",
+          },
+        ]);
+        writeAgySummaryDb(ideRootA, [
+          {
+            id: sharedConvId,
+            title: "Instance A conversation",
+            lastModifiedTime: "2026-12-01T10:01:00.000Z",
+            workspaceUris: JSON.stringify([workspaceUri]),
+          },
+        ]);
+
+        writeAgyTranscript(ideRootB, sharedConvId, "transcript_full.jsonl", [
+          {
+            type: "USER_INPUT",
+            content: "Instance B prompt",
+            created_at: "2026-12-01T10:02:00.000Z",
+          },
+          {
+            type: "PLANNER_RESPONSE",
+            content: "Instance B answer",
+            created_at: "2026-12-01T10:03:00.000Z",
+          },
+        ]);
+        writeAgySummaryDb(ideRootB, [
+          {
+            id: sharedConvId,
+            title: "Instance B conversation",
+            lastModifiedTime: "2026-12-01T10:03:00.000Z",
+            workspaceUris: JSON.stringify([workspaceUri]),
+          },
+        ]);
+
+        const instanceA = ProviderInstanceId.make("antigravity");
+        const instanceB = ProviderInstanceId.make("antigravity-work");
+        const { importer } = yield* buildAntigravityHarness({
+          home: homeA,
+          stateBaseDir,
+          workspaceRoot: workspace,
+          extraAntigravityInstances: [{ instanceId: instanceB, home: homeB }],
+        });
+
+        const importedA = yield* importer.importAntigravitySessions({
+          projectId,
+          providerInstanceId: instanceA,
+          selections: [{ conversationId: sharedConvId, surface: "ide" }],
+        });
+        expect(importedA.importedCount).toBe(1);
+        const threadIdA = importedA.results[0]!.threadId!;
+
+        const listedA = yield* importer.listAntigravitySessions({ providerInstanceId: instanceA });
+        expect(
+          listedA.conversations.find((entry) => entry.conversationId === sharedConvId),
+        ).toMatchObject({
+          title: "Instance A conversation",
+          importedThreadId: threadIdA,
+          importedProjectId: projectId,
+        });
+
+        // Instance B has its own profile directory and must NOT appear already imported because of Instance A.
+        const listedB = yield* importer.listAntigravitySessions({ providerInstanceId: instanceB });
+        expect(
+          listedB.conversations.find((entry) => entry.conversationId === sharedConvId),
+        ).toMatchObject({
+          title: "Instance B conversation",
+          importedThreadId: null,
+          importedProjectId: null,
+        });
+
+        const importedB = yield* importer.importAntigravitySessions({
+          projectId,
+          providerInstanceId: instanceB,
+          selections: [{ conversationId: sharedConvId, surface: "ide" }],
+        });
+        expect(importedB.importedCount).toBe(1);
+        expect(importedB.results[0]?.threadId).toBe(
+          ThreadId.make(`import:${instanceB}:${sharedConvId}`),
+        );
       }).pipe(Effect.scoped, Effect.provide(Layer.merge(persistence, NodeServices.layer))),
   );
 });
