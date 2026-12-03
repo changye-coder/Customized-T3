@@ -2,8 +2,10 @@ import {
   AuthFilesystemReadScope,
   FILESYSTEM_METADATA_PATH_MAX_LENGTH,
   type EnvironmentId,
+  type FilesystemEntryMetadata,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
+import { selectEnvironmentQueryData } from "@t3tools/client-runtime/state/runtime";
 import {
   joinPath,
   parseFileUrlHref,
@@ -17,11 +19,12 @@ import {
   normalizeFileMetadataPath,
 } from "@t3tools/shared/path";
 import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
+import type { AsyncResult } from "effect/reactivity";
 import { useContext } from "react";
 
 import { useEnvironmentScope } from "../state/session";
 import { projectEnvironment } from "../state/projects";
-import { useEnvironmentQuery } from "../state/query";
+import { useEnvironmentQuery, useEnvironmentQuerySelector } from "../state/query";
 import { FileMetadataThreadContext } from "./FileMetadataThreadProvider";
 
 export function getFileMetadataQueryAtom(
@@ -63,16 +66,30 @@ export function getFileMetadataQueryAtom(
   );
 }
 
-export function useFileMetadata(
+function useFileMetadataAtom(
   environmentId: EnvironmentId | null | undefined,
   path: string,
   cwd?: string,
 ) {
   const canRead = useEnvironmentScope(environmentId ?? null, AuthFilesystemReadScope);
   const threadRef = useContext(FileMetadataThreadContext);
-  return useEnvironmentQuery(
-    environmentId && canRead
-      ? getFileMetadataQueryAtom(environmentId, path, cwd, threadRef, true)
-      : null,
-  ).data;
+  return environmentId && canRead
+    ? getFileMetadataQueryAtom(environmentId, path, cwd, threadRef, true)
+    : null;
+}
+
+export function useFileMetadata(
+  environmentId: EnvironmentId | null | undefined,
+  path: string,
+  cwd?: string,
+) {
+  return useEnvironmentQuery(useFileMetadataAtom(environmentId, path, cwd)).data;
+}
+
+const selectIsDirectory = (
+  result: AsyncResult.AsyncResult<FilesystemEntryMetadata | null, unknown>,
+) => selectEnvironmentQueryData(result)?.kind === "directory";
+
+export function useFileIsDirectory(environmentId: EnvironmentId | null | undefined, path: string) {
+  return useEnvironmentQuerySelector(useFileMetadataAtom(environmentId, path), selectIsDirectory);
 }

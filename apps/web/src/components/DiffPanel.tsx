@@ -228,8 +228,8 @@ function DiffFileHeaderSuffix({
       <span data-diff-copy-path className="inline-flex">
         <DiffFilePathCopyButton filePath={filePath} workspaceRoot={workspaceRoot} />
       </span>
-      {hasStat ? (
-        <DiffFileStatus error={error} truncated={truncated} retry={() => onRetry(filePath)} />
+      {hasStat && (error || truncated) ? (
+        <DiffFileStatus error={error} retry={() => onRetry(filePath)} />
       ) : null}
     </>
   );

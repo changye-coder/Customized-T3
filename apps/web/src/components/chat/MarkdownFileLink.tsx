@@ -1,5 +1,5 @@
 import { useNativeFileDrag } from "../../useNativeFileDrag";
-import { useFileMetadata } from "../../hooks/useFileMetadata";
+import { useFileIsDirectory } from "../../hooks/useFileMetadata";
 import { useAssetUrlState } from "../../assets/assetUrls";
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
 import {
@@ -83,7 +83,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
 }: MarkdownFileLinkProps) {
   const gt = useGT();
   const nativeDrag = useNativeFileDrag(environmentId, resolveDragPath);
-  const isDirectory = useFileMetadata(environmentId, iconPath)?.kind === "directory";
+  const isDirectory = useFileIsDirectory(environmentId, iconPath);
   const handleOpenInEditor = () => {
     if (!onOpen) {
       return;

@@ -12753,5 +12753,6 @@
   "2a57181a9d128463": "{share} av kostnaden · {tokens} token",
   "fa8c94215417c702": "inga kända priser · {tokens} token",
   "ffd7529d1f50e0a6": "{count, plural, one {{count} stopp} other {{count} stopp}}",
-  "518ca475a032d313": "Länkade {terms}"
+  "518ca475a032d313": "Länkade {terms}",
+  "1d39176684bf17b3": "Det gick inte att infoga färdighetens instruktioner. Välj en fullständig, läsbar lokal färdighetsfil."
 }

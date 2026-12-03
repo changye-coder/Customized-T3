@@ -5,6 +5,7 @@ import {
   ThreadId,
   type AuthEnvironmentScope,
   type EditorId,
+  type FilesystemEntryMetadata,
   type ThreadPullRequestLink,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
@@ -97,13 +98,15 @@ vi.mock(import("../localApi"), async (original) => ({
       shell: { openExternal: state.openExternal },
     }) as never,
 }));
-vi.mock(import("../hooks/useFileMetadata"), async (original) => ({
-  ...(await original()),
-  useFileMetadata: ((_id: unknown, path: string) =>
-    path.includes("user.ts")
-      ? null
-      : { kind: path.includes("src") ? "directory" : "file" }) as never,
-}));
+vi.mock(import("../hooks/useFileMetadata"), async (original) => {
+  const metadata = (path: string): FilesystemEntryMetadata | null =>
+    path.includes("user.ts") ? null : { kind: path.includes("src") ? "directory" : "file" };
+  return {
+    ...(await original()),
+    useFileMetadata: (_id, path) => metadata(path),
+    useFileIsDirectory: (_id, path) => metadata(path)?.kind === "directory",
+  };
+});
 vi.mock(import("./files/useFileDownload"), () => ({ useFileDownload: () => state.download }));
 vi.mock(import("../env"), async (original) => ({ ...(await original()), isElectron: true }));
 // Desktop can forward this environment's ports: it runs on another machine.
