@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   ANTIGRAVITY_AUTO_TARGET_PROJECT,
+  conversationMatchesProject,
   conversationMatchesWorkspace,
   defaultTargetProjectId,
   extractConflictingProjectId,
@@ -195,7 +196,7 @@ describe("antigravityImport.logic", () => {
     ]);
   });
 
-  it("matches trackedFolders on multi-folder projects and extracts conflictingProjectId from nested errors", () => {
+  it("matches trackedFolders on multi-folder projects in both lookup and matching_project filter and extracts conflictingProjectId", () => {
     const multiFolderProject = {
       id: ProjectId.make("project-multi"),
       title: "Monorepo",
@@ -203,9 +204,33 @@ describe("antigravityImport.logic", () => {
       trackedFolders: [{ path: "D:/repo/packages/sub" }],
     };
 
+    expect(conversationMatchesProject("d:\\repo\\packages\\sub\\", multiFolderProject)).toBe(true);
+    expect(conversationMatchesProject("D:/repo/other", multiFolderProject)).toBe(false);
     expect(
       findMatchingAntigravityProject([multiFolderProject], "d:\\repo\\packages\\sub\\")?.id,
     ).toBe(multiFolderProject.id);
+
+    const rootChat = sampleConversation({
+      conversationId: "11111111-1111-4111-8111-111111111111",
+      workspacePath: "D:/repo/main",
+    });
+    const trackedSubChat = sampleConversation({
+      conversationId: "22222222-2222-4222-8222-222222222222",
+      workspacePath: "d:\\repo\\packages\\sub\\",
+    });
+    const unrelatedChat = sampleConversation({
+      conversationId: "33333333-3333-4333-8333-333333333333",
+      workspacePath: "D:/repo/other",
+    });
+
+    expect(
+      filterAntigravityConversations([rootChat, trackedSubChat, unrelatedChat], {
+        query: "",
+        surfaceFilter: "all",
+        scopeFilter: "matching_project",
+        project: multiFolderProject,
+      }).map((item) => item.conversationId),
+    ).toEqual([rootChat.conversationId, trackedSubChat.conversationId]);
 
     expect(extractConflictingProjectId({ conflictingProjectId: "proj-1" })).toBe(
       ProjectId.make("proj-1"),

@@ -44,7 +44,7 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import {
   ANTIGRAVITY_AUTO_TARGET_PROJECT,
-  conversationMatchesWorkspace,
+  conversationMatchesProject,
   defaultTargetProjectId,
   extractConflictingProjectId,
   extractWorkspaceFolderName,
@@ -240,7 +240,7 @@ function AntigravityImportDialogContent(props: {
     query,
     surfaceFilter,
     scopeFilter: effectiveScopeFilter,
-    projectWorkspaceRoot: activeProject?.workspaceRoot,
+    project: activeProject,
   });
 
   const selectableFiltered = filteredConversations.filter((item) => item.importedThreadId === null);
@@ -725,10 +725,7 @@ function AntigravityImportDialogContent(props: {
                       : relative.value;
                 const matchesSelectedProject =
                   activeProject !== null &&
-                  conversationMatchesWorkspace(
-                    conversation.workspacePath,
-                    activeProject.workspaceRoot,
-                  );
+                  conversationMatchesProject(conversation.workspacePath, activeProject);
                 const autoMatchedProject = isAutoTarget
                   ? findMatchingAntigravityProject(props.projects, conversation.workspacePath)
                   : null;

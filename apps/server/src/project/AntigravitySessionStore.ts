@@ -20,7 +20,7 @@ const MAX_ANTIGRAVITY_TRANSCRIPT_BYTES = 32 * 1024 * 1024;
 const MAX_ANTIGRAVITY_MESSAGE_CHARS = 128 * 1024;
 const MAX_ANTIGRAVITY_RETAINED_CHARS = 8 * 1024 * 1024;
 const MAX_ANTIGRAVITY_METADATA_BLOB_BYTES = 1024 * 1024;
-const MAX_ANTIGRAVITY_SCAN_CONVERSATIONS = 2_000;
+const MAX_ANTIGRAVITY_SCAN_CONVERSATIONS_PER_ROOT = 2_000;
 const SNIPPET_HEAD_BYTES = 128 * 1024;
 const SNIPPET_TAIL_BYTES = 32 * 1024;
 const MAX_SUMMARY_PREVIEW_CHARS = 240;
@@ -508,7 +508,9 @@ function readSummariesIndex(rootDir: string): {
          ORDER BY last_modified_time DESC
          LIMIT ?`,
       )
-      .all(MAX_ANTIGRAVITY_SCAN_CONVERSATIONS * 2) as ReadonlyArray<Record<string, unknown>>;
+      .all(MAX_ANTIGRAVITY_SCAN_CONVERSATIONS_PER_ROOT * 2) as ReadonlyArray<
+      Record<string, unknown>
+    >;
 
     for (const row of summaryRows) {
       const conversationId =
@@ -651,6 +653,7 @@ function compactPreview(text: string): string {
 export async function discoverAntigravityConversations(
   roots: ReadonlyArray<AntigravityExternalRoot>,
   fallbackNowMs = 0,
+  maxConversationsPerRoot = MAX_ANTIGRAVITY_SCAN_CONVERSATIONS_PER_ROOT,
 ): Promise<ReadonlyArray<DiscoveredAntigravityConversation>> {
   const byId = new Map<string, DiscoveredAntigravityConversation>();
 
@@ -678,8 +681,15 @@ export async function discoverAntigravityConversations(
       // ignore unreadable brain dir
     }
 
-    for (const conversationId of candidateIds) {
-      if (byId.size >= MAX_ANTIGRAVITY_SCAN_CONVERSATIONS && !byId.has(conversationId)) break;
+    const orderedCandidateIds = Array.from(candidateIds).toSorted((left, right) => {
+      const leftTime = parseAntigravityTimestampMs(summaryRows.get(left)?.lastModifiedTime) ?? -1;
+      const rightTime = parseAntigravityTimestampMs(summaryRows.get(right)?.lastModifiedTime) ?? -1;
+      return rightTime - leftTime || left.localeCompare(right);
+    });
+
+    let discoveredInRoot = 0;
+    for (const conversationId of orderedCandidateIds) {
+      if (discoveredInRoot >= maxConversationsPerRoot) break;
       if (childIds.has(conversationId)) continue;
 
       const convBrainDir = NodePath.join(brainRoot, conversationId);
@@ -750,6 +760,7 @@ export async function discoverAntigravityConversations(
         identity: toTranscriptIdentity(transcriptPath, transcriptStats),
       };
 
+      discoveredInRoot += 1;
       const existing = byId.get(conversationId);
       if (
         existing === undefined ||

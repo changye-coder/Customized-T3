@@ -650,3 +650,84 @@ it.effect(
       expect(found[0]?.lastModel).toBe("latest-model");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "caps Antigravity discovery per root so full IDE history does not starve CLI conversations and prioritizes newer entries",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-per-root-cap-" });
+      const ideRoot = NodePath.join(home, ".gemini", "antigravity");
+      const cliRoot = NodePath.join(home, ".gemini", "antigravity-cli");
+
+      const ideOlderId = "10000000-0000-4000-8000-000000000001";
+      const ideNewestId = "10000000-0000-4000-8000-000000000002";
+      const ideMiddleId = "10000000-0000-4000-8000-000000000003";
+      const cliId = "20000000-0000-4000-8000-000000000001";
+
+      for (const [id, prompt, ts] of [
+        [ideOlderId, "Older IDE", "2026-12-01T08:00:00.000Z"],
+        [ideNewestId, "Newest IDE", "2026-12-01T11:00:00.000Z"],
+        [ideMiddleId, "Middle IDE", "2026-12-01T09:00:00.000Z"],
+      ] as const) {
+        const transcriptPath = writeTranscriptFile(ideRoot, id, "transcript.jsonl", [
+          { type: "USER_INPUT", content: prompt, created_at: ts },
+          { type: "PLANNER_RESPONSE", content: "Done", created_at: ts },
+        ]);
+        const tSec = Date.parse(ts) / 1000;
+        NodeFS.utimesSync(transcriptPath, tSec, tSec);
+      }
+      writeSummaryDb(NodePath.join(ideRoot, "conversation_summaries.db"), {
+        summaries: [
+          {
+            id: ideOlderId,
+            title: "Older IDE",
+            lastModifiedTime: "2026-12-01T08:00:00.000Z",
+          },
+          {
+            id: ideNewestId,
+            title: "Newest IDE",
+            lastModifiedTime: "2026-12-01T11:00:00.000Z",
+          },
+          {
+            id: ideMiddleId,
+            title: "Middle IDE",
+            lastModifiedTime: "2026-12-01T09:00:00.000Z",
+          },
+        ],
+      });
+
+      const cliTranscriptPath = writeTranscriptFile(cliRoot, cliId, "transcript.jsonl", [
+        { type: "USER_INPUT", content: "CLI conversation", created_at: "2026-12-01T07:00:00.000Z" },
+        { type: "PLANNER_RESPONSE", content: "CLI reply", created_at: "2026-12-01T07:01:00.000Z" },
+      ]);
+      const cliSec = Date.parse("2026-12-01T07:01:00.000Z") / 1000;
+      NodeFS.utimesSync(cliTranscriptPath, cliSec, cliSec);
+      writeSummaryDb(NodePath.join(cliRoot, "conversation_summaries.db"), {
+        summaries: [
+          {
+            id: cliId,
+            title: "CLI conversation",
+            lastModifiedTime: "2026-12-01T07:01:00.000Z",
+          },
+        ],
+      });
+
+      const found = yield* Effect.promise(() =>
+        discoverAntigravityConversations(
+          [
+            { surface: "ide", rootDir: ideRoot },
+            { surface: "cli", rootDir: cliRoot },
+          ],
+          Date.parse("2026-12-01T12:00:00.000Z"),
+          2,
+        ),
+      );
+
+      expect(found.map((entry) => `${entry.surface}:${entry.conversationId}`)).toEqual([
+        `ide:${ideNewestId}`,
+        `ide:${ideMiddleId}`,
+        `cli:${cliId}`,
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
