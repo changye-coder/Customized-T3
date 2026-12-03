@@ -12925,5 +12925,6 @@
   "2a57181a9d128463": "{share} der Kosten · {tokens} Tokens",
   "fa8c94215417c702": "keine bekannten Preise · {tokens} Tokens",
   "ffd7529d1f50e0a6": "{count, plural, one {{count} Stopp} other {{count} Stopps}}",
-  "518ca475a032d313": "Verknüpfte {terms}"
+  "518ca475a032d313": "Verknüpfte {terms}",
+  "1d39176684bf17b3": "Die Skill-Anweisungen konnten nicht eingefügt werden. Wähle eine vollständige, lesbare lokale Skill-Datei."
 }

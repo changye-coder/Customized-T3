@@ -12933,5 +12933,6 @@
   "2a57181a9d128463": "{share} du coût · {tokens} tokens",
   "fa8c94215417c702": "aucun tarif connu · {tokens} tokens",
   "ffd7529d1f50e0a6": "{count, plural, one {{count} arrêt} other {{count} arrêts}}",
-  "518ca475a032d313": "{terms} associées"
+  "518ca475a032d313": "{terms} associées",
+  "1d39176684bf17b3": "Impossible d'insérer les instructions de la compétence. Choisissez un fichier de compétence local complet et lisible."
 }

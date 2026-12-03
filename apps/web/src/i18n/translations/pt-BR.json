@@ -22415,5 +22415,17 @@
   "3ee695b2fd901239": "Auto-match by workspace",
   "077b669fb21f258e": "Workspace-less chats target",
   "eb21391fec335bae": "Add a project first to import workspace-less conversations.",
-  "5986bb07a752ea3e": "Import conversations from Antigravity IDE and CLI into T3 projects."
+  "5986bb07a752ea3e": "Import conversations from Antigravity IDE and CLI into T3 projects.",
+  "1d39176684bf17b3": "Não foi possível inserir as instruções da habilidade. Escolha um arquivo de habilidade local completo e legível.",
+  "9ac86d9a92dfda2c": "atual",
+  "bbfee7d6375fc94b": [["position"], " de ", ["count"]],
+  "f52752fa2ecef485": "Atual",
+  "1def7da6605df6de": "Threads recentes",
+  "8e36744e6d4d7f62": "Solte para abrir",
+  "a18ad75272919742": "Threads recentes: próxima",
+  "ce5ca2a15e248983": "Threads recentes: anterior",
+  "fabf1540949e3579": "Ao fechar a janela, o T3 Code continua em execução na bandeja do sistema, mantendo os agentes e as conexões remotas ativos. Abra ou encerre pelo ícone da bandeja. O Linux requer suporte à bandeja do sistema. Se nenhum ícone aparecer, inicie o T3 Code novamente para restaurar a janela.",
+  "39f46cf9e6961659": "Ao fechar a janela, o T3 Code continua em execução na bandeja do sistema, mantendo os agentes e as conexões remotas ativos. Abra ou encerre pelo ícone da bandeja.",
+  "bbff660f775ee4de": "Continuar em execução na bandeja",
+  "6c1a8596ccf4ed87": "beta bandeja sistema segundo plano fechar janela minimizar ocultar servidor agentes remoto"
 }

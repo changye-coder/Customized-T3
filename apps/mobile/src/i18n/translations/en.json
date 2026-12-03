@@ -12680,5 +12680,6 @@
   "2a57181a9d128463": "{share} of cost · {tokens} tokens",
   "fa8c94215417c702": "no known rates · {tokens} tokens",
   "ffd7529d1f50e0a6": "{count, plural, one {{count} stops} other {{count} stops}}",
-  "518ca475a032d313": "Linked {terms}"
+  "518ca475a032d313": "Linked {terms}",
+  "1d39176684bf17b3": "Couldn't insert skill instructions. Choose a complete, readable local skill file."
 }

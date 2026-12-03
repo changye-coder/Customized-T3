@@ -12880,5 +12880,6 @@
   "2a57181a9d128463": "{share} do custo · {tokens} tokens",
   "fa8c94215417c702": "sem taxas conhecidas · {tokens} tokens",
   "ffd7529d1f50e0a6": "{count, plural, one {{count} parada} other {{count} paradas}}",
-  "518ca475a032d313": "{terms} vinculados"
+  "518ca475a032d313": "{terms} vinculados",
+  "1d39176684bf17b3": "Não foi possível inserir as instruções da habilidade. Escolha um arquivo de habilidade local completo e legível."
 }
