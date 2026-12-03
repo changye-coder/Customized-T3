@@ -349,11 +349,11 @@ export function ThreadDetailsTokenMetricsRows({
 
   const speedSubline =
     avgCompact !== null && peakFormatted !== null
-      ? gt("Avg {avg} · Peak {peak}", { avg: avgCompact, peak: peakFormatted })
+      ? gt`Avg ${{ avg: avgCompact }} · Peak ${{ peak: peakFormatted }}`
       : avgFormatted !== null
-        ? gt("Avg {avg}", { avg: avgFormatted })
+        ? gt`Avg ${{ avg: avgFormatted }}`
         : peakFormatted !== null
-          ? gt("Peak {peak}", { peak: peakFormatted })
+          ? gt`Peak ${{ peak: peakFormatted }}`
           : null;
 
   const cache = metrics.cache;
@@ -365,7 +365,7 @@ export function ThreadDetailsTokenMetricsRows({
       {primaryRate !== null && speedValue !== null ? (
         <>
           <UsageRow
-            label={gt("Speed", { $context: "token output throughput label in thread details" })}
+            label={gt({ context: "token output throughput label in thread details" })`Speed`}
             fill={speedFill}
             tone={null}
             muted={!metrics.isStreaming}
@@ -375,38 +375,35 @@ export function ThreadDetailsTokenMetricsRows({
               <>
                 <span className="text-foreground">
                   {metrics.isStreaming && metrics.currentTokPerSec !== null
-                    ? gt("Live speed: ~{rate} (1.5s window)", {
-                        rate: formatTokenRate(metrics.currentTokPerSec),
-                      })
+                    ? gt`Live speed: ~${{ rate: formatTokenRate(metrics.currentTokPerSec) }} (1.5s window)`
                     : avgFormatted !== null
                       ? metrics.averageIsExact
-                        ? gt("Average speed: {rate} (exact)", { rate: avgFormatted })
-                        : gt("Average speed: {rate} (est.)", { rate: avgFormatted })
-                      : gt("Token throughput")}
+                        ? gt`Average speed: ${{ rate: avgFormatted }} (exact)`
+                        : gt`Average speed: ${{ rate: avgFormatted }} (est.)`
+                      : gt`Token throughput`}
                 </span>
                 {avgFormatted !== null ? (
                   <span className="text-muted-foreground">
                     {metrics.averageIsExact
-                      ? gt("Avg: {rate} (provider-calibrated)", { rate: avgFormatted })
-                      : gt("Avg: {rate} (live est.)", { rate: avgFormatted })}
+                      ? gt`Avg: ${{ rate: avgFormatted }} (provider-calibrated)`
+                      : gt`Avg: ${{ rate: avgFormatted }} (live est.)`}
                   </span>
                 ) : null}
                 {peakFormatted !== null ? (
                   <span className="text-muted-foreground">
-                    {gt("Peak: {rate}", { rate: peakFormatted })}
+                    {gt`Peak: ${{ rate: peakFormatted }}`}
                   </span>
                 ) : null}
                 {metrics.ttftMs !== null ? (
                   <span className="text-muted-foreground">
-                    {gt("TTFT: {duration}", { duration: formatSeconds(metrics.ttftMs) })}
+                    {gt`TTFT: ${{ duration: formatSeconds(metrics.ttftMs) }}`}
                   </span>
                 ) : null}
                 {metrics.totalOutputTokens !== null && metrics.activeGenerationMs > 0 ? (
                   <span className="text-muted-foreground">
-                    {gt("{tokens} output tokens · {duration} active", {
+                    {gt`${{
                       tokens: `${metrics.totalOutputIsExact ? "" : "~"}${metrics.totalOutputTokens.toLocaleString(locale)}`,
-                      duration: formatSeconds(metrics.activeGenerationMs),
-                    })}
+                    }} output tokens · ${{ duration: formatSeconds(metrics.activeGenerationMs) }} active`}
                   </span>
                 ) : null}
               </>
@@ -430,31 +427,23 @@ export function ThreadDetailsTokenMetricsRows({
       ) : null}
       {cache !== null && cacheValue !== null ? (
         <UsageRow
-          label={gt("Cache", { $context: "prompt cache hit rate label in thread details" })}
+          label={gt({ context: "prompt cache hit rate label in thread details" })`Cache`}
           fill={cacheFill}
           tone={null}
           muted
           value={cacheValue}
-          ariaValue={gt("Cache hit rate {percent}", { percent: cacheValue })}
+          ariaValue={gt`Cache hit rate ${{ percent: cacheValue }}`}
           tooltip={
             <>
               <span className="text-foreground">
-                {gt("Latest turn cache hit: {percent}", { percent: cacheValue })}
+                {gt`Latest turn cache hit: ${{ percent: cacheValue }}`}
               </span>
               <span className="text-muted-foreground">
-                {gt("{cached} cached of {input} input tokens", {
-                  cached: formatContextWindowTokens(cache.latestCachedTokens),
-                  input: formatContextWindowTokens(cache.latestInputTokens),
-                })}
+                {gt`${{ cached: formatContextWindowTokens(cache.latestCachedTokens) }} cached of ${{ input: formatContextWindowTokens(cache.latestInputTokens) }} input tokens`}
               </span>
               {cache.turnCount > 1 ? (
                 <span className="text-muted-foreground">
-                  {gt("Session total: {percent} ({cached} / {input} · {turns} turns)", {
-                    percent: formatCachePercent(cache.sessionHitRate),
-                    cached: formatContextWindowTokens(cache.sessionCachedTokens),
-                    input: formatContextWindowTokens(cache.sessionInputTokens),
-                    turns: cache.turnCount,
-                  })}
+                  {gt`Session total: ${{ percent: formatCachePercent(cache.sessionHitRate) }} (${{ cached: formatContextWindowTokens(cache.sessionCachedTokens) }} / ${{ input: formatContextWindowTokens(cache.sessionInputTokens) }} · ${{ turns: cache.turnCount }} turns)`}
                 </span>
               ) : null}
             </>
