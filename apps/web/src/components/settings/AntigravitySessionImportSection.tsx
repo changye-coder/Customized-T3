@@ -29,8 +29,8 @@ export function AntigravitySessionImportSection(props: {
   return (
     <div className="grid gap-3">
       <SettingsRow
-        title={gt("Antigravity history")}
-        description={gt("Import conversations from Antigravity IDE and CLI into T3 projects.")}
+        title={gt`Antigravity history`}
+        description={gt`Import conversations from Antigravity IDE and CLI into T3 projects.`}
         control={
           <Button
             type="button"
@@ -39,7 +39,7 @@ export function AntigravitySessionImportSection(props: {
             disabled={props.readOnly}
             onClick={() => setDialogOpen(true)}
           >
-            {gt("Import conversations")}
+            {gt`Import conversations`}
           </Button>
         }
       />

@@ -15,7 +15,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { RefreshCwIcon, SearchIcon } from "lucide-react";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { m } from "../../i18n/messages";
@@ -199,7 +199,7 @@ function AntigravityImportDialogContent(props: {
       setLoadError(
         error instanceof Error
           ? (thrownErrorMessage(error, m) ?? error.message)
-          : gt("Could not scan local Antigravity conversations."),
+          : gt`Could not scan local Antigravity conversations.`,
       );
     }
   };
@@ -387,7 +387,7 @@ function AntigravityImportDialogContent(props: {
               firstError =
                 error instanceof Error
                   ? (thrownErrorMessage(error, m) ?? error.message)
-                  : gt("Could not create project for workspace folder.");
+                  : gt`Could not create project for workspace folder.`;
             }
           }
         } else {
@@ -416,7 +416,7 @@ function AntigravityImportDialogContent(props: {
             firstError =
               error instanceof Error
                 ? (thrownErrorMessage(error, m) ?? error.message)
-                : gt("The import request failed.");
+                : gt`The import request failed.`;
           }
           continue;
         }
@@ -455,25 +455,28 @@ function AntigravityImportDialogContent(props: {
     if (failedCount > 0 && importedTotal === 0) {
       toastManager.add({
         type: "error",
-        title: gt("Could not import selected conversations"),
+        title: gt`Could not import selected conversations`,
         ...(firstError === undefined ? {} : { description: firstError }),
       });
     } else {
       const description =
         failedCount > 0
-          ? gt("{failed} failed to import.", { failed: failedCount })
+          ? gt`${{ failed: failedCount }} failed to import.`
           : alreadyImportedCount > 0 && importedTotal === 0
-            ? gt("Selected conversations were already imported.")
+            ? gt`Selected conversations were already imported.`
             : undefined;
       toastManager.add({
         type: "success",
         title:
           importedTotal > 0
-            ? gt(
-                "{count, plural, one {Imported {count} Antigravity conversation} other {Imported {count} Antigravity conversations}}",
+            ? gt`${plural(
                 { count: importedTotal },
-              )
-            : gt("Antigravity conversations synced"),
+                {
+                  one: part`Imported ${{ count: importedTotal }} Antigravity conversation`,
+                  other: part`Imported ${{ count: importedTotal }} Antigravity conversations`,
+                },
+              )}`
+            : gt`Antigravity conversations synced`,
         ...(description === undefined ? {} : { description }),
       });
       if (importedTotal > 0) {
@@ -530,11 +533,11 @@ function AntigravityImportDialogContent(props: {
                   if (value !== null) setTargetSelection(value);
                 }}
               >
-                <SelectTrigger aria-label={gt("Target project")} className="flex-1" size="sm">
+                <SelectTrigger aria-label={gt`Target project`} className="flex-1" size="sm">
                   <SelectValue>
                     {isAutoTarget
-                      ? gt("Auto-match by workspace")
-                      : (activeProject?.title ?? gt("Auto-match by workspace"))}
+                      ? gt`Auto-match by workspace`
+                      : (activeProject?.title ?? gt`Auto-match by workspace`)}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
@@ -557,7 +560,7 @@ function AntigravityImportDialogContent(props: {
               onClick={() => void loadConversations()}
             >
               <RefreshCwIcon className={loading ? "animate-spin" : undefined} />
-              {loading ? gt("Scanning") : gt("Refresh")}
+              {loading ? gt`Scanning` : gt`Refresh`}
             </Button>
           </div>
 
@@ -575,7 +578,7 @@ function AntigravityImportDialogContent(props: {
                   }}
                 >
                   <SelectTrigger
-                    aria-label={gt("Workspace-less chats target")}
+                    aria-label={gt`Workspace-less chats target`}
                     className="flex-1"
                     size="sm"
                   >
@@ -605,8 +608,8 @@ function AntigravityImportDialogContent(props: {
                 </InputGroupAddon>
                 <InputGroupInput
                   size="sm"
-                  aria-label={gt("Search Antigravity conversations")}
-                  placeholder={gt("Search by title, workspace, model, or ID")}
+                  aria-label={gt`Search Antigravity conversations`}
+                  placeholder={gt`Search by title, workspace, model, or ID`}
                   value={query}
                   onValueChange={setQuery}
                 />
@@ -683,7 +686,7 @@ function AntigravityImportDialogContent(props: {
                 disabled={importing}
                 onClick={toggleSelectAllFiltered}
               >
-                {allFilteredSelected ? gt("Clear visible") : gt("Select all visible")}
+                {allFilteredSelected ? gt`Clear visible` : gt`Select all visible`}
               </Button>
             </div>
           ) : null}
@@ -701,13 +704,13 @@ function AntigravityImportDialogContent(props: {
             <div className="flex h-48 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border text-center text-xs text-muted-foreground">
               <p className="font-medium text-foreground">
                 {conversations.length === 0
-                  ? gt("No Antigravity conversations found")
-                  : gt("No matching conversations")}
+                  ? gt`No Antigravity conversations found`
+                  : gt`No matching conversations`}
               </p>
               <p>
                 {conversations.length === 0
-                  ? gt("Checked local Antigravity IDE and CLI directories for saved transcripts.")
-                  : gt("Try clearing the search box or switching filters.")}
+                  ? gt`Checked local Antigravity IDE and CLI directories for saved transcripts.`
+                  : gt`Try clearing the search box or switching filters.`}
               </p>
             </div>
           ) : (
@@ -721,7 +724,7 @@ function AntigravityImportDialogContent(props: {
                   relative === null
                     ? ""
                     : relative.suffix === null
-                      ? gt("now", { $context: "relative time" })
+                      ? gt({ context: "relative time" })`now`
                       : relative.value;
                 const matchesSelectedProject =
                   activeProject !== null &&
@@ -757,7 +760,7 @@ function AntigravityImportDialogContent(props: {
                           size="sm"
                           variant={conversation.surface === "ide" ? "info" : "secondary"}
                         >
-                          {conversation.surface === "ide" ? gt("IDE") : gt("CLI")}
+                          {conversation.surface === "ide" ? gt`IDE` : gt`CLI`}
                         </Badge>
                         {conversation.hasNativeDb ? (
                           <Badge size="sm" variant="outline">
@@ -771,9 +774,7 @@ function AntigravityImportDialogContent(props: {
                             </Badge>
                           ) : (
                             <Badge size="sm" variant="outline">
-                              {gt("New project: {name}", {
-                                name: extractWorkspaceFolderName(conversation.workspacePath),
-                              })}
+                              {gt`New project: ${{ name: extractWorkspaceFolderName(conversation.workspacePath) }}`}
                             </Badge>
                           )
                         ) : null}
@@ -790,10 +791,10 @@ function AntigravityImportDialogContent(props: {
                       ) : null}
                       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-3xs text-muted-foreground">
                         <span className="truncate">
-                          {conversation.workspacePath ?? gt("No workspace")}
+                          {conversation.workspacePath ?? gt`No workspace`}
                         </span>
                         <span>·</span>
-                        <span>{gt("{count} steps", { count: conversation.stepCount })}</span>
+                        <span>{gt`${{ count: conversation.stepCount }} steps`}</span>
                         {conversation.lastModel ? (
                           <>
                             <span>·</span>
@@ -850,11 +851,14 @@ function AntigravityImportDialogContent(props: {
       <DialogFooter className="items-center sm:justify-between">
         <span className="text-xs text-muted-foreground">
           {selectedConversations.length > 0
-            ? gt(
-                "{count, plural, one {{count} conversation selected} other {{count} conversations selected}}",
+            ? gt`${plural(
                 { count: selectedConversations.length },
-              )
-            : gt("Select one or more conversations to import")}
+                {
+                  one: part`${{ count: selectedConversations.length }} conversation selected`,
+                  other: part`${{ count: selectedConversations.length }} conversations selected`,
+                },
+              )}`
+            : gt`Select one or more conversations to import`}
         </span>
         <div className="flex items-center gap-2">
           <Button
@@ -878,10 +882,10 @@ function AntigravityImportDialogContent(props: {
             onClick={() => void handleImport()}
           >
             {importing
-              ? gt("Importing")
+              ? gt`Importing`
               : selectedConversations.length > 0
-                ? gt("Import ({count})", { count: selectedConversations.length })
-                : gt("Import", { $context: "verb" })}
+                ? gt`Import (${{ count: selectedConversations.length }})`
+                : gt({ context: "verb" })`Import`}
           </Button>
         </div>
       </DialogFooter>

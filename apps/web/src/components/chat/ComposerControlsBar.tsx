@@ -43,23 +43,23 @@ export function ComposerInteractionModeControl(props: {
   const modes = [
     {
       value: "default" as const,
-      label: gt("Build"),
-      accessibleName: gt("Build mode"),
-      description: gt("The agent can act within the selected permissions."),
+      label: gt`Build`,
+      accessibleName: gt`Build mode`,
+      description: gt`The agent can act within the selected permissions.`,
       icon: Code2Icon,
     },
     {
       value: "plan" as const,
-      label: gt("Plan"),
-      accessibleName: gt("Plan mode"),
-      description: gt("The agent drafts a plan before making changes."),
+      label: gt`Plan`,
+      accessibleName: gt`Plan mode`,
+      description: gt`The agent drafts a plan before making changes.`,
       icon: ListTodoIcon,
     },
   ];
   return (
     <div
       role="group"
-      aria-label={gt("Interaction mode")}
+      aria-label={gt`Interaction mode`}
       className="inline-flex h-7 shrink-0 items-center rounded-(--control-radius) bg-input/40 p-0.5"
     >
       {modes.map((mode) => {
@@ -329,7 +329,7 @@ export function ComposerControlsBar(props: {
       className="shrink-0"
     >
       <CircleAlertIcon className="size-4" />
-      {providerSetupInstanceId ? gt("Open provider settings") : gt("No provider available")}
+      {providerSetupInstanceId ? gt`Open provider settings` : gt`No provider available`}
     </ComposerControl>
   ) : (
     <>
