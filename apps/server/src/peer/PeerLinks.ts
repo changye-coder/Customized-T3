@@ -35,7 +35,11 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
-import { isLocalLoopbackHost, isTailnetHost } from "@t3tools/shared/hostClassification";
+import {
+  isLocalLoopbackHost,
+  isSharedAddressSpaceHost,
+  isTailnetHost,
+} from "@t3tools/shared/hostClassification";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -169,11 +173,50 @@ const failStorage = (cause: unknown) =>
     ),
   );
 
+/** Whether credentials sent to `url` cross the network unencrypted. */
+const sendsInClear = (url: string | URL) => {
+  const { protocol, hostname } = new URL(url);
+  return protocol === "http:" && !isLocalLoopbackHost(hostname) && !isTailnetHost(hostname);
+};
+
+const IPV4_ADDRESS = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+
 /**
- * The base URL a peer is reached at, normalised to its origin. The pairing
- * code and then the link's token travel to it, so plain http is accepted only
- * where the network already encrypts: this machine, or a Tailscale address.
+ * An RFC 1918 address, as a home or office LAN hands out. Not the shared
+ * 100.64.0.0/10 space carrier-grade NAT uses, nor test ranges: plain http to
+ * those can cross networks the user doesn't control.
  */
+const isLanAddress = (host: string) => {
+  const octets = IPV4_ADDRESS.exec(host)?.slice(1).map(Number);
+  if (octets === undefined || octets.some((octet) => octet > 255)) return false;
+  const [first, second] = octets as [number, number];
+  return (
+    first === 10 ||
+    (first === 172 && second >= 16 && second <= 31) ||
+    (first === 192 && second === 168)
+  );
+};
+
+/**
+ * Why plain http to `url` would carry the pairing code and then the link's
+ * token in clear outside trusted local networks, or undefined where the
+ * network already encrypts (loopback or Tailscale) or is an explicit private
+ * RFC 1918 LAN address.
+ */
+const plainHttpRefusal = (url: string) => {
+  const parsed = URL.parse(url);
+  if (parsed === null || !sendsInClear(parsed) || isLanAddress(parsed.hostname)) {
+    return undefined;
+  }
+  return isSharedAddressSpaceHost(parsed.hostname)
+    ? `${parsed.origin} is plain http to a 100.64.0.0/10 address, which networks other than Tailscale use too, so it could send the link's credentials unencrypted.`
+    : `${parsed.origin} is plain http to an address outside the private LAN ranges (10.x, 172.16-31.x, 192.168.x), so the link's credentials could travel unencrypted across networks you don't control.`;
+};
+
+const plainHttpFix = (name: string) =>
+  `Use its https address, its Tailscale name ending in .ts.net (or turn on Tailscale HTTPS on ${name}), or its address on your LAN.`;
+
+/** The base URL a peer is reached at, normalised to its origin. */
 const peerOrigin = (url: string) => {
   const parsed = URL.parse(url);
   if (parsed === null || (parsed.protocol !== "https:" && parsed.protocol !== "http:")) {
@@ -185,20 +228,25 @@ const peerOrigin = (url: string) => {
       }),
     );
   }
-  if (
-    parsed.protocol === "http:" &&
-    !isLocalLoopbackHost(parsed.hostname) &&
-    !isTailnetHost(parsed.hostname)
-  ) {
+  const refusal = plainHttpRefusal(url);
+  if (refusal !== undefined) {
     return Effect.fail(
       new PeerLinkError({
         reason: "unreachable",
-        message: `${parsed.origin} is plain http, which would send the link's credentials unencrypted. Use its https address, or its Tailscale address.`,
+        message: `${refusal} ${plainHttpFix("that machine")}`,
       }),
     );
   }
   return Effect.succeed(parsed.origin);
 };
+
+/**
+ * The origins a link made over `primary` keeps. As with a paired client's
+ * token, a link's token goes over plain http only when the link was made over
+ * it, so one made over https, loopback or the tailnet never travels in clear.
+ */
+const keptOrigins = (primary: string, origins: ReadonlyArray<string>) =>
+  sendsInClear(primary) ? origins : origins.filter((origin) => !sendsInClear(origin));
 
 /** The system error under a failed connection, such as ECONNREFUSED or ENOTFOUND. */
 const connectionCode = (cause: unknown) =>
@@ -460,6 +508,11 @@ const make = Effect.gen(function* () {
       urls,
       (url) =>
         Effect.gen(function* () {
+          // Said once for all addresses below, with what to use instead.
+          const refusal = plainHttpRefusal(url);
+          if (refusal !== undefined) {
+            return yield* new PeerLinkError({ reason: "unreachable", message: refusal });
+          }
           const origin = yield* peerOrigin(url);
           // Loopback is this machine, where anything may answer as the one picked.
           if (isOwnLoopback(new URL(origin).hostname)) {
@@ -483,20 +536,26 @@ const make = Effect.gen(function* () {
     const matching = checked.flatMap((result) =>
       Result.isSuccess(result) ? [result.success] : [],
     );
-    const first = matching[0];
+    // Plain http is the fallback when no address that encrypts answers.
+    const first = matching.find((found) => !sendsInClear(found.origin)) ?? matching[0];
     if (first === undefined) {
       const failures = checked.flatMap((result) =>
         Result.isFailure(result) ? [result.failure] : [],
       );
       const answeredAs = failures.find((failure) => failure.answeredAs !== undefined)?.answeredAs;
+      const refusedPlainHttp = urls.some((url) => plainHttpRefusal(url) !== undefined);
       return yield* new PeerLinkError({
         reason: "unreachable",
-        message: `This environment could not reach ${name}: ${failures.map((failure) => failure.message).join(" ")}`,
+        message: [
+          `This environment could not reach ${name}:`,
+          ...failures.map((failure) => failure.message),
+          ...(refusedPlainHttp ? [plainHttpFix(name)] : []),
+        ].join(" "),
         ...(answeredAs === undefined ? {} : { answeredAs }),
       });
     }
     // Each address is kept once, even when two spellings share an origin.
-    const origins = [...new Set(matching.map((found) => found.origin))];
+    const origins = keptOrigins(first.origin, [...new Set(matching.map((found) => found.origin))]);
     return { primary: first.origin, peer: first.descriptor, origins };
   });
 
@@ -504,7 +563,11 @@ const make = Effect.gen(function* () {
   const answeringAt = Effect.fn("PeerLinks.answeringAt")(function* (urls: ReadonlyArray<string>) {
     const origins = yield* Effect.forEach(urls, peerOrigin);
     const primary = origins[0]!;
-    return { primary, peer: yield* probe(primary), origins };
+    const peer = yield* probe(primary);
+    if (sendsInClear(primary) && origins.length > 1) {
+      return yield* answeringAs(origins, peer.environmentId, peer.label);
+    }
+    return { primary, peer, origins: keptOrigins(primary, origins) };
   });
 
   const linkWith = Effect.fn("PeerLinks.link")(function* (
