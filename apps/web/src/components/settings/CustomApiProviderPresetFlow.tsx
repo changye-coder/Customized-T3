@@ -27,7 +27,7 @@ import {
   StarIcon,
   XIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
 import { m as resolveMessage } from "../../i18n/messages";
@@ -160,6 +160,7 @@ export function CustomApiProviderPresetWizard({
   const [wireApi, setWireApi] = useState<CodexWireApi>("responses");
 
   // Live-discovered & user-selected models (starts empty — never pre-fills Claude defaults).
+  const probeRequestIdRef = useRef<number>(0);
   const [probedModels, setProbedModels] = useState<ReadonlyArray<CustomApiProbedModel>>([]);
   const [probedUrl, setProbedUrl] = useState<string | null>(null);
   const [probeError, setProbeError] = useState<string | null>(null);
@@ -228,77 +229,76 @@ export function CustomApiProviderPresetWizard({
 
   const handleEngineChange = (nextEngine: CustomApiEngine) => {
     if (nextEngine === engine) return;
+    probeRequestIdRef.current += 1;
     const prevEndpoint = preset.endpoints[engine];
     const nextEndpoint = preset.endpoints[nextEngine];
     setEngine(nextEngine);
     if (baseUrl.trim() === "" || baseUrl.trim() === prevEndpoint.baseUrl) {
       setBaseUrl(nextEndpoint.baseUrl);
     }
+    setIsProbing(false);
     setProbedModels([]);
     setProbedUrl(null);
     setProbeError(null);
+    setModelSearch("");
+    setSelectedModels([]);
+    setDefaultModelSlug(null);
     setInstanceIdOverride(null);
   };
 
   const toggleModelSelection = (entry: CustomModelEntry) => {
-    setSelectedModels((current) => {
-      const exists = current.some((model) => model.slug === entry.slug);
-      if (exists) {
-        const next = current.filter((model) => model.slug !== entry.slug);
-        if (defaultModelSlug === entry.slug) {
-          setDefaultModelSlug(next[0]?.slug ?? null);
-        }
-        return next;
+    const exists = selectedModels.some((model) => model.slug === entry.slug);
+    if (exists) {
+      const next = selectedModels.filter((model) => model.slug !== entry.slug);
+      setSelectedModels(next);
+      if (defaultModelSlug === entry.slug) {
+        setDefaultModelSlug(next[0]?.slug ?? null);
       }
-      const next = [...current, entry];
-      if (defaultModelSlug === null) {
-        setDefaultModelSlug(entry.slug);
-      }
-      return next;
-    });
+      return;
+    }
+    const next = [...selectedModels, entry];
+    setSelectedModels(next);
+    if (defaultModelSlug === null) {
+      setDefaultModelSlug(entry.slug);
+    }
   };
 
   const toggleAllVisibleProbed = () => {
     if (allVisibleSelected) {
       const visibleIds = new Set(visibleProbedModels.map((model) => model.id));
-      setSelectedModels((current) => {
-        const next = current.filter((model) => !visibleIds.has(model.slug));
-        if (defaultModelSlug && !next.some((model) => model.slug === defaultModelSlug)) {
-          setDefaultModelSlug(next[0]?.slug ?? null);
-        }
-        return next;
-      });
+      const next = selectedModels.filter((model) => !visibleIds.has(model.slug));
+      setSelectedModels(next);
+      if (defaultModelSlug && !next.some((model) => model.slug === defaultModelSlug)) {
+        setDefaultModelSlug(next[0]?.slug ?? null);
+      }
       return;
     }
-    setSelectedModels((current) => {
-      const existing = new Set(current.map((model) => model.slug));
-      const additions: CustomModelEntry[] = [];
-      for (const model of visibleProbedModels) {
-        if (existing.has(model.id)) continue;
-        existing.add(model.id);
-        additions.push(model.name ? { slug: model.id, name: model.name } : { slug: model.id });
-      }
-      const next = [...current, ...additions];
-      if (defaultModelSlug === null && next[0]) {
-        setDefaultModelSlug(next[0].slug);
-      }
-      return next;
-    });
+    const existing = new Set(selectedModels.map((model) => model.slug));
+    const additions: CustomModelEntry[] = [];
+    for (const model of visibleProbedModels) {
+      if (existing.has(model.id)) continue;
+      existing.add(model.id);
+      additions.push(model.name ? { slug: model.id, name: model.name } : { slug: model.id });
+    }
+    const next = [...selectedModels, ...additions];
+    setSelectedModels(next);
+    if (defaultModelSlug === null && next[0]) {
+      setDefaultModelSlug(next[0].slug);
+    }
   };
 
   const handleAddManualModel = () => {
     const parsedEntries = parsePresetModelList(manualModelInput, activeEndpoint.models);
     if (parsedEntries.length === 0) return;
-    setSelectedModels((current) => {
-      const existing = new Set(current.map((model) => model.slug));
-      const additions = parsedEntries.filter((entry) => !existing.has(entry.slug));
-      if (additions.length === 0) return current;
-      const next = [...current, ...additions];
+    const existing = new Set(selectedModels.map((model) => model.slug));
+    const additions = parsedEntries.filter((entry) => !existing.has(entry.slug));
+    if (additions.length > 0) {
+      const next = [...selectedModels, ...additions];
+      setSelectedModels(next);
       if (defaultModelSlug === null && next[0]) {
         setDefaultModelSlug(next[0].slug);
       }
-      return next;
-    });
+    }
     setManualModelInput("");
   };
 
@@ -320,6 +320,8 @@ export function CustomApiProviderPresetWizard({
       setHasAttemptedSubmit(true);
       return;
     }
+    const requestId = probeRequestIdRef.current + 1;
+    probeRequestIdRef.current = requestId;
     setIsProbing(true);
     setProbeError(null);
     const result = await probeModelsCommand({
@@ -330,6 +332,9 @@ export function CustomApiProviderPresetWizard({
         apiKey: apiKey.trim(),
       },
     });
+    if (probeRequestIdRef.current !== requestId) {
+      return;
+    }
     setIsProbing(false);
     if (result._tag === "Success") {
       setProbedModels(result.value.models);
@@ -534,6 +539,8 @@ export function CustomApiProviderPresetWizard({
                   placeholder={activeEndpoint.baseUrlPlaceholder}
                   value={baseUrl}
                   onChange={(event) => {
+                    probeRequestIdRef.current += 1;
+                    setIsProbing(false);
                     setBaseUrl(event.target.value);
                     setProbedUrl(null);
                     setProbeError(null);
@@ -564,6 +571,8 @@ export function CustomApiProviderPresetWizard({
                     autoComplete="off"
                     value={apiKey}
                     onChange={(event) => {
+                      probeRequestIdRef.current += 1;
+                      setIsProbing(false);
                       setApiKey(event.target.value);
                       setProbeError(null);
                     }}

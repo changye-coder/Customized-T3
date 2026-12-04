@@ -49,6 +49,7 @@ import {
   claudeSignedOutMessage,
   hasClaudeManagedMcpConfig,
   makeClaudeEnvironment,
+  writeClaudeTempSettingsFile,
 } from "./Drivers/ClaudeHome.ts";
 import {
   customClaudeApiEndpointHost,
@@ -95,9 +96,9 @@ function claudeProviderModels(
 
 /**
  * When a custom `ANTHROPIC_BASE_URL` has explicit `customModels` configured (for example
- * DeepSeek, Zhipu GLM, Kimi, MiniMax, Qwen, SiliconFlow, or OpenRouter), show those configured
- * models first (plus any gateway-reported non-catalog models) and mark `ANTHROPIC_MODEL` (or the
- * first custom model) as default rather than Anthropic's built-in Claude slugs.
+ * DeepSeek, Zhipu GLM, Kimi, MiniMax, Qwen, SiliconFlow, or OpenRouter), show only those
+ * configured models and mark `ANTHROPIC_MODEL` (or the first custom model) as default rather
+ * than Anthropic's built-in Claude slugs or unselected gateway models.
  */
 export function resolveClaudeModelsForCustomEndpoint(input: {
   readonly builtInModels: ReadonlyArray<ServerProviderModel>;
@@ -113,15 +114,12 @@ export function resolveClaudeModelsForCustomEndpoint(input: {
     );
   }
   const configuredCustomModels = claudeProviderModels([], input.customModels);
-  const customSlugs = new Set(configuredCustomModels.map((model) => model.slug));
-  const extraReportedModels = input.reportedModels.filter((model) => !customSlugs.has(model.slug));
-  const combined = [...configuredCustomModels, ...extraReportedModels];
   const preferredSlug = input.configuredModel?.trim();
   const defaultSlug =
-    (preferredSlug && combined.some((model) => model.slug === preferredSlug)
+    (preferredSlug && configuredCustomModels.some((model) => model.slug === preferredSlug)
       ? preferredSlug
-      : undefined) ?? combined[0]?.slug;
-  return combined.map((model) => {
+      : undefined) ?? configuredCustomModels[0]?.slug;
+  return configuredCustomModels.map((model) => {
     if (model.slug === defaultSlug) {
       return model.isDefault ? model : { ...model, isDefault: true };
     }
@@ -298,7 +296,7 @@ export function buildClaudeCapabilitiesProbeQueryOptions(input: {
   readonly executablePath: string;
   readonly abortController: AbortController;
   readonly environment: NodeJS.ProcessEnv;
-  readonly instanceEnvOverrides?: Readonly<Record<string, string>> | undefined;
+  readonly settingsFilePath?: string | undefined;
   readonly cwd: string | undefined;
   readonly managedMcpConfig: boolean;
   readonly spawnVia: LaunchedChild.Spawn | "launcher-thread" | undefined;
@@ -315,11 +313,8 @@ export function buildClaudeCapabilitiesProbeQueryOptions(input: {
     abortController: input.abortController,
     settingSources: [...CLAUDE_CAPABILITIES_PROBE_SETTING_SOURCES],
     // Keep settings for slash-command discovery, but disable hooks so health checks do not run SessionStart repeatedly.
-    // Forward instance env overrides via `settings.env` so `~/.claude/settings.json` cannot clobber custom API endpoints.
-    settings: {
-      disableAllHooks: true,
-      ...(input.instanceEnvOverrides ? { env: input.instanceEnvOverrides } : {}),
-    },
+    // When instance env overrides are present, pass a private temp settings file so credentials never enter argv.
+    settings: input.settingsFilePath ?? { disableAllHooks: true },
     allowedTools: [],
     // Exclude filesystem MCP servers; omit strict mode when managed-mcp.json already excludes them and forbids the flag.
     mcpServers: {},
@@ -519,7 +514,7 @@ class ClaudeCapabilitiesProbeSdkError extends Schema.TaggedError<ClaudeCapabilit
 }
 
 /** A never-yielding prompt allows local initialization IPC without sending an Anthropic request. */
-const probeClaudeCapabilities = (
+const probeClaudeCapabilities = Effect.fn("probeClaudeCapabilities")((
   claudeSettings: ClaudeSettings,
   environment?: NodeJS.ProcessEnv,
   cwd?: string,
@@ -529,9 +524,10 @@ const probeClaudeCapabilities = (
   const includeUsage = includeStatus !== false;
   const includeSettings = includeStatus === true;
   const abort = new AbortController();
+  let cleanupTempSettings: Effect.Effect<void> = Effect.void;
   const abortProbe = Effect.sync(() => {
     if (!abort.signal.aborted) abort.abort();
-  });
+  }).pipe(Effect.andThen(Effect.suspend(() => cleanupTempSettings)));
   return Effect.gen(function* () {
     const claudeEnvironment = yield* makeClaudeEnvironment(claudeSettings, environment);
     const executablePath = yield* resolveClaudeSdkExecutablePath(
@@ -539,6 +535,16 @@ const probeClaudeCapabilities = (
       claudeEnvironment,
     );
     const managedMcpConfig = yield* hasClaudeManagedMcpConfig();
+    const tempSettings =
+      instanceEnvOverrides !== undefined && Object.keys(instanceEnvOverrides).length > 0
+        ? yield* writeClaudeTempSettingsFile({
+            disableAllHooks: true,
+            env: instanceEnvOverrides,
+          })
+        : undefined;
+    if (tempSettings !== undefined) {
+      cleanupTempSettings = tempSettings.cleanup;
+    }
     // Workspace and usage-only probes discard models; the machine probe refreshes the shared cache.
     const graceMs = includeSettings
       ? claudeGatewayDiscoveryGraceMs({
@@ -565,7 +571,7 @@ const probeClaudeCapabilities = (
             executablePath,
             abortController: abort,
             environment: claudeEnvironment,
-            instanceEnvOverrides,
+            settingsFilePath: tempSettings?.filePath,
             cwd,
             managedMcpConfig,
             spawnVia,
@@ -653,7 +659,7 @@ const probeClaudeCapabilities = (
       Effect.logWarning("Claude capability probe failed.", { errorTag: error._tag }),
     ),
   );
-};
+});
 
 type ClaudeCapabilitiesProbeError = Effect.Error<ReturnType<typeof probeClaudeCapabilities>>;
 
@@ -735,13 +741,15 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   const resolvedEnvironment = environment ?? process.env;
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const envCustomEndpoint =
-    customClaudeApiEndpointHost(resolvedEnvironment.ANTHROPIC_BASE_URL) !== undefined;
+    customClaudeApiEndpointHost(
+      instanceEnvOverrides?.ANTHROPIC_BASE_URL ?? resolvedEnvironment.ANTHROPIC_BASE_URL,
+    ) !== undefined;
   const allModels = resolveClaudeModelsForCustomEndpoint({
     builtInModels: modelCatalog.models.map((entry) => entry.model),
     reportedModels: [],
     customModels: claudeSettings.customModels,
     customApiEndpoint: envCustomEndpoint,
-    configuredModel: resolvedEnvironment.ANTHROPIC_MODEL,
+    configuredModel: instanceEnvOverrides?.ANTHROPIC_MODEL ?? resolvedEnvironment.ANTHROPIC_MODEL,
   });
 
   if (!claudeSettings.enabled) {

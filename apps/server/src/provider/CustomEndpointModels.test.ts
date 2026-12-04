@@ -9,9 +9,14 @@ import {
   makePendingClaudeProvider,
   resolveClaudeModelsForCustomEndpoint,
 } from "./ClaudeProvider.ts";
-import { makeClaudeInstanceSettingsEnv } from "./Drivers/ClaudeHome.ts";
+import {
+  makeClaudeInstanceSettingsEnv,
+  writeClaudeTempSettingsFile,
+} from "./Drivers/ClaudeHome.ts";
 import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import { resolveCodexModelsForEndpoint } from "./CodexProvider.ts";
+import * as FileSystem from "effect/FileSystem";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
@@ -58,7 +63,14 @@ describe("custom endpoint model resolution", () => {
     ];
     const resolved = resolveClaudeModelsForCustomEndpoint({
       builtInModels: builtIn,
-      reportedModels: [],
+      reportedModels: [
+        {
+          slug: "unselected-gateway-model",
+          name: "Unselected Gateway Model",
+          isCustom: false,
+          capabilities: defaultCaps,
+        },
+      ],
       customModels: [
         { slug: "deepseek-chat", name: "DeepSeek Chat" },
         { slug: "deepseek-reasoner", name: "DeepSeek Reasoner" },
@@ -136,9 +148,12 @@ describe("custom endpoint model resolution", () => {
   });
 
   it.effect(
-    "builds Claude settings.env overrides from instance env and guards against stale API key collisions",
+    "builds Claude settings.env overrides from instance env and guards against stale auth/backend collisions",
     () =>
       Effect.gen(function* () {
+        expect(yield* makeClaudeInstanceSettingsEnv(undefined)).toBeUndefined();
+        expect(yield* makeClaudeInstanceSettingsEnv([])).toBeUndefined();
+
         const tokenOverrides = yield* makeClaudeInstanceSettingsEnv([
           {
             name: "ANTHROPIC_BASE_URL",
@@ -152,6 +167,9 @@ describe("custom endpoint model resolution", () => {
           ANTHROPIC_BASE_URL: "https://api.deepseek.com/anthropic",
           ANTHROPIC_AUTH_TOKEN: "sk-deepseek",
           ANTHROPIC_API_KEY: "",
+          CLAUDE_CODE_OAUTH_TOKEN: "",
+          CLAUDE_CODE_USE_BEDROCK: "",
+          CLAUDE_CODE_USE_VERTEX: "",
         });
 
         const apiKeyOverrides = yield* makeClaudeInstanceSettingsEnv([
@@ -160,11 +178,25 @@ describe("custom endpoint model resolution", () => {
         expect(apiKeyOverrides).toEqual({
           ANTHROPIC_API_KEY: "sk-ant-custom",
           ANTHROPIC_AUTH_TOKEN: "",
+          CLAUDE_CODE_OAUTH_TOKEN: "",
+          CLAUDE_CODE_USE_BEDROCK: "",
+          CLAUDE_CODE_USE_VERTEX: "",
         });
-      }),
+
+        const fileSystem = yield* FileSystem.FileSystem;
+        const tempSettings = yield* writeClaudeTempSettingsFile({
+          disableAllHooks: true,
+          env: tokenOverrides,
+        });
+        expect(yield* fileSystem.exists(tempSettings.filePath)).toBe(true);
+        const contents = yield* fileSystem.readFileString(tempSettings.filePath);
+        expect(contents).toContain("https://api.deepseek.com/anthropic");
+        yield* tempSettings.cleanup;
+        expect(yield* fileSystem.exists(tempSettings.filePath)).toBe(false);
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it("forwards instance env overrides into Claude probe and query settings.env", () => {
+  it("forwards instance env overrides into Claude probe temp file path and query settings.env", () => {
     const tokenOverrides = {
       ANTHROPIC_BASE_URL: "https://api.deepseek.com/anthropic",
       ANTHROPIC_AUTH_TOKEN: "sk-deepseek",
@@ -175,15 +207,12 @@ describe("custom endpoint model resolution", () => {
       executablePath: "claude",
       abortController: new AbortController(),
       environment: {},
-      instanceEnvOverrides: tokenOverrides,
+      settingsFilePath: "/tmp/t3code-claude-settings-test.json",
       cwd: undefined,
       managedMcpConfig: false,
       spawnVia: undefined,
     });
-    expect(probeOptions.settings).toEqual({
-      disableAllHooks: true,
-      env: tokenOverrides,
-    });
+    expect(probeOptions.settings).toBe("/tmp/t3code-claude-settings-test.json");
 
     const queryOptions = makeClaudeQueryOptions({
       modelSelection: {
