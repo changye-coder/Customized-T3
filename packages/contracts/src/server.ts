@@ -1148,3 +1148,39 @@ export class ServerSelfUpdateError extends Schema.TaggedError<ServerSelfUpdateEr
     return `Server update failed: ${this.reason}`;
   }
 }
+
+export const CustomApiModelProbeEngine = Schema.Literals(["claudeAgent", "codex"]);
+export type CustomApiModelProbeEngine = typeof CustomApiModelProbeEngine.Type;
+
+export const CustomApiModelProbeInput = Schema.Struct({
+  engine: CustomApiModelProbeEngine,
+  baseUrl: TrimmedNonEmptyString,
+  apiKey: TrimmedNonEmptyString,
+});
+export type CustomApiModelProbeInput = typeof CustomApiModelProbeInput.Type;
+
+export const CustomApiProbedModel = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  name: Schema.optional(TrimmedNonEmptyString),
+  ownedBy: Schema.optional(TrimmedNonEmptyString),
+});
+export type CustomApiProbedModel = typeof CustomApiProbedModel.Type;
+
+export const CustomApiModelProbeResult = Schema.Struct({
+  models: Schema.Array(CustomApiProbedModel),
+  probedUrl: TrimmedNonEmptyString,
+});
+export type CustomApiModelProbeResult = typeof CustomApiModelProbeResult.Type;
+
+export class CustomApiModelProbeError extends Schema.TaggedError<CustomApiModelProbeError>()(
+  "CustomApiModelProbeError",
+  {
+    detail: TrimmedNonEmptyString,
+    status: Schema.optional(Schema.Number),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}

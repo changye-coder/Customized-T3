@@ -718,10 +718,15 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
 > {
   const resolvedEnvironment = environment ?? process.env;
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
-  const allModels = claudeProviderModels(
-    modelCatalog.models.map((entry) => entry.model),
-    claudeSettings.customModels,
-  );
+  const envCustomEndpoint =
+    customClaudeApiEndpointHost(resolvedEnvironment.ANTHROPIC_BASE_URL) !== undefined;
+  const allModels = resolveClaudeModelsForCustomEndpoint({
+    builtInModels: modelCatalog.models.map((entry) => entry.model),
+    reportedModels: [],
+    customModels: claudeSettings.customModels,
+    customApiEndpoint: envCustomEndpoint,
+    configuredModel: resolvedEnvironment.ANTHROPIC_MODEL,
+  });
 
   if (!claudeSettings.enabled) {
     return buildServerProvider({
@@ -962,12 +967,18 @@ export const makePendingClaudeProvider = Effect.fn("ClaudeProvider.makePendingCl
   function* (
     claudeSettings: ClaudeSettings,
     modelCatalog: ClaudeModelCatalog = BUNDLED_CLAUDE_MODEL_CATALOG,
+    environment?: NodeJS.ProcessEnv,
   ): Effect.fn.Return<ServerProviderDraft> {
     const checkedAt = yield* nowIso;
-    const models = claudeProviderModels(
-      modelCatalog.models.map((entry) => entry.model),
-      claudeSettings.customModels,
-    );
+    const customApiEndpoint =
+      customClaudeApiEndpointHost(environment?.ANTHROPIC_BASE_URL) !== undefined;
+    const models = resolveClaudeModelsForCustomEndpoint({
+      builtInModels: modelCatalog.models.map((entry) => entry.model),
+      reportedModels: [],
+      customModels: claudeSettings.customModels,
+      customApiEndpoint,
+      configuredModel: environment?.ANTHROPIC_MODEL,
+    });
 
     if (!claudeSettings.enabled) {
       return buildServerProvider({
