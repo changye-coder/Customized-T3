@@ -27,7 +27,7 @@ const electronMock = vi.hoisted(() => {
     trays.push(this);
   };
   const Tray = vi.fn(createTray);
-  const buildFromTemplate = vi.fn(() => ({}));
+  const buildFromTemplate = vi.fn((_template?: ReadonlyArray<{ readonly label?: string }>) => ({}));
   return { trays, resizedImage, resize, createFromPath, createTray, Tray, buildFromTemplate };
 });
 
@@ -43,6 +43,7 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
+import { applyLanguage } from "../i18n/messages.ts";
 import * as DesktopTray from "./DesktopTray.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 
@@ -90,6 +91,7 @@ function layerTest(input: {
         }),
         Layer.mock(ElectronApp.ElectronApp)({
           quit: Effect.void,
+          preferredSystemLanguages: Effect.succeed(["en-US"]),
         }),
         DesktopClientSettings.layerTest(input.settings ?? Option.none()),
       ),
@@ -213,5 +215,33 @@ describe("DesktopTray", () => {
       Effect.provide(layerTest({ platform: "win32", ico: "icon.ico", settings })),
       Effect.scoped,
     ),
+  );
+
+  it.effect("localizes tray menu labels and refreshes them when the locale changes", () =>
+    Effect.gen(function* () {
+      const tray = yield* DesktopTray.DesktopTray;
+      const environment = yield* DesktopEnvironment.DesktopEnvironment;
+      yield* applyLanguage("en");
+      yield* tray.configure(true);
+
+      const initialTemplate = electronMock.buildFromTemplate.mock.lastCall?.[0] ?? [];
+      assert.deepEqual(
+        initialTemplate
+          .map((item) => item.label)
+          .filter((label): label is string => Boolean(label)),
+        [`Open ${environment.displayName}`, `Quit ${environment.displayName}`],
+      );
+
+      yield* applyLanguage("zh");
+      const localizedTemplate = electronMock.buildFromTemplate.mock.lastCall?.[0] ?? [];
+      assert.deepEqual(
+        localizedTemplate
+          .map((item) => item.label)
+          .filter((label): label is string => Boolean(label)),
+        [`打开 ${environment.displayName}`, `退出 ${environment.displayName}`],
+      );
+
+      yield* applyLanguage("en");
+    }).pipe(Effect.provide(layerTest({ platform: "win32", ico: "icon.ico" })), Effect.scoped),
   );
 });
