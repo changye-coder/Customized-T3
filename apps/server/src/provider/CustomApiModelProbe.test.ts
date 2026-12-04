@@ -102,16 +102,24 @@ describe("CustomApiModelProbe", () => {
 
   it.effect("reports authentication error when all endpoints reject the API key", () =>
     Effect.gen(function* () {
+      let seenHeaders: Record<string, string> | undefined;
       const outcome = yield* probeCustomApiModels(
         {
           engine: "codex",
           baseUrl: "https://api.deepseek.com/v1",
           apiKey: "sk-bad-key",
         },
-        async () =>
-          new Response(JSON.stringify({ error: { message: "Invalid API key" } }), { status: 401 }),
+        async (_url, init) => {
+          seenHeaders = init?.headers as Record<string, string>;
+          return new Response(JSON.stringify({ error: { message: "Invalid API key" } }), {
+            status: 401,
+          });
+        },
       ).pipe(Effect.result);
 
+      assert.strictEqual(seenHeaders?.Authorization, "Bearer sk-bad-key");
+      assert.strictEqual(seenHeaders?.["x-api-key"], undefined);
+      assert.strictEqual(seenHeaders?.["anthropic-version"], undefined);
       assert.isTrue(Result.isFailure(outcome));
       if (Result.isFailure(outcome)) {
         assert.strictEqual(outcome.failure.status, 401);

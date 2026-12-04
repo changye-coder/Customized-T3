@@ -212,6 +212,7 @@ import {
   claudeLocalSettingsDirectory,
   claudeSignedOutMessage,
   makeClaudeEnvironment,
+  makeClaudeInstanceSettingsEnv,
   mergeClaudeProcessEnvironment,
   resolveClaudeHomePath,
 } from "../../provider/Drivers/ClaudeHome.ts";
@@ -2627,6 +2628,8 @@ export function makeClaudeQueryOptions(input: {
   readonly promptSuggestions?: boolean;
   readonly sdkSettings?: string | ClaudeSdkSettings;
   readonly environment?: NodeJS.ProcessEnv;
+  /** Explicit instance env vars forwarded into `settings.env` so `~/.claude/settings.json` cannot overwrite them. */
+  readonly instanceEnvironmentOverrides?: Readonly<Record<string, string>>;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
   readonly agentFeedback?: AgentFeedbackMode;
   /** The thread's T3 MCP session holds the `device` capability. */
@@ -2713,15 +2716,20 @@ export function makeClaudeQueryOptions(input: {
             compiledSelection.pinnedAlias,
         };
   // A settings file path cannot take extra keys, so it goes through unchanged.
+  const hasInstanceEnvOverrides =
+    input.instanceEnvironmentOverrides !== undefined &&
+    Object.keys(input.instanceEnvironmentOverrides).length > 0;
   const effectiveQuerySettings =
     (input.toolSearchOverride === undefined &&
       aliasOverrideEnv === undefined &&
-      autoCompactWindow === undefined) ||
+      autoCompactWindow === undefined &&
+      !hasInstanceEnvOverrides) ||
     typeof compactQuerySettings === "string"
       ? compactQuerySettings
       : ({
           ...compactQuerySettings,
           env: {
+            ...input.instanceEnvironmentOverrides,
             ...compactQuerySettings?.env,
             ...aliasOverrideEnv,
             // Claude Code ranks this env var above the autoCompactWindow setting.
@@ -6346,6 +6354,7 @@ export interface ClaudeAdapterV2Options {
   readonly settings: ClaudeSettings;
   readonly modelCatalog?: Effect.Effect<ClaudeModelCatalog>;
   readonly environment: NodeJS.ProcessEnv;
+  readonly instanceEnvironmentOverrides?: Readonly<Record<string, string>>;
   readonly attachmentsDir: string;
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
@@ -6495,6 +6504,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   ) {
     const launchValue = launchArgSettings?.env?.[name];
     if (typeof launchValue === "string") return launchValue;
+    const instanceValue = adapterOptions.instanceEnvironmentOverrides?.[name];
+    if (typeof instanceValue === "string") return instanceValue;
     for (const settingsFile of yield* settingsFilesByPrecedence(cwd)) {
       const value = yield* readSettingsEnv(settingsFile, name);
       if (value !== undefined) return value;
@@ -13298,14 +13309,16 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               rewrittenVersion === undefined
                 ? undefined
                 : customClaudeApiEndpointHost(
-                    (yield* readClaudeSettingsEnv(
-                      adapterOptions.settings,
-                      context.input.runtimePolicy.cwd ?? undefined,
-                      adapterOptions.environment,
-                    ).pipe(
-                      Effect.provideService(FileSystem.FileSystem, fileSystem),
-                      Effect.provideService(Path.Path, path),
-                    )).ANTHROPIC_BASE_URL ?? adapterOptions.environment.ANTHROPIC_BASE_URL,
+                    adapterOptions.instanceEnvironmentOverrides?.ANTHROPIC_BASE_URL ??
+                      (yield* readClaudeSettingsEnv(
+                        adapterOptions.settings,
+                        context.input.runtimePolicy.cwd ?? undefined,
+                        adapterOptions.environment,
+                      ).pipe(
+                        Effect.provideService(FileSystem.FileSystem, fileSystem),
+                        Effect.provideService(Path.Path, path),
+                      )).ANTHROPIC_BASE_URL ??
+                      adapterOptions.environment.ANTHROPIC_BASE_URL,
                   );
             const rewrittenVersionError =
               endpointHost === undefined
@@ -14572,6 +14585,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             promptSuggestions:
               !isDelegatedAppThread(turnInput.appThread) && (yield* promptSuggestionsEnabled),
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
+            ...(adapterOptions.instanceEnvironmentOverrides === undefined
+              ? {}
+              : { instanceEnvironmentOverrides: adapterOptions.instanceEnvironmentOverrides }),
             environment: claudeQueryEnvironment(
               adapterOptions.environment,
               turnInput.appThread,
@@ -16496,6 +16512,7 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
       environment,
       hostEnvironment,
     );
+    const instanceEnvironmentOverrides = yield* makeClaudeInstanceSettingsEnv(environment);
     const claudeEnvironment = yield* makeClaudeEnvironment(config, baseEnvironment);
     const path = yield* Path.Path;
     const random = yield* SecureRandom.SecureRandom;
@@ -16507,6 +16524,7 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
       instanceId,
       settings: { ...config, enabled, binaryPath },
       environment: claudeEnvironment,
+      ...(instanceEnvironmentOverrides === undefined ? {} : { instanceEnvironmentOverrides }),
       attachmentsDir: serverConfig.attachmentsDir,
       fileSystem,
       path,

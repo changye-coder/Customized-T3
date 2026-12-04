@@ -13,6 +13,7 @@ const decodeUnknownJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schem
 
 const PROBE_TIMEOUT_MS = 12_000;
 const MAX_PROBED_MODELS = 500;
+const MAX_PROBE_RESPONSE_BYTES = 2 * 1024 * 1024;
 
 function stripTrailingSlashes(value: string): string {
   return value.replace(/\/+$/u, "");
@@ -181,8 +182,12 @@ export const probeCustomApiModels = Effect.fn("CustomApiModelProbe.probe")(funct
   const headers: Record<string, string> = {
     Accept: "application/json",
     Authorization: `Bearer ${input.apiKey}`,
-    "x-api-key": input.apiKey,
-    "anthropic-version": "2023-06-01",
+    ...(input.engine === "claudeAgent"
+      ? {
+          "x-api-key": input.apiKey,
+          "anthropic-version": "2023-06-01",
+        }
+      : {}),
   };
 
   let authFailure: { readonly status: number; readonly detail: string } | null = null;
@@ -190,13 +195,21 @@ export const probeCustomApiModels = Effect.fn("CustomApiModelProbe.probe")(funct
 
   for (const url of candidates) {
     const attempt = yield* Effect.tryPromise({
-      try: async () => {
+      try: async (signal) => {
         const response = await fetcher(url, {
           method: "GET",
           headers,
-          signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(PROBE_TIMEOUT_MS)]),
         });
+        const contentLength = Number(response.headers.get("content-length") ?? "0");
+        if (Number.isFinite(contentLength) && contentLength > MAX_PROBE_RESPONSE_BYTES) {
+          await response.body?.cancel();
+          return { ok: false, status: response.status, json: undefined };
+        }
         const text = await response.text();
+        if (text.length > MAX_PROBE_RESPONSE_BYTES) {
+          return { ok: false, status: response.status, json: undefined };
+        }
         const json = text.length > 0 ? Option.getOrUndefined(decodeUnknownJson(text)) : undefined;
         return { ok: response.ok, status: response.status, json };
       },
