@@ -65,6 +65,11 @@ import { AddManagedCodexAccountDialog } from "./CodexSetupSection";
 import { MultipleAccountsNote } from "./MultipleAccountsNote";
 import { ProviderEnvironmentSection } from "./ProviderInstanceCard";
 import { useSecretSources } from "./SecretSourceInput";
+import {
+  CustomApiProviderPresetPicker,
+  CustomApiProviderPresetWizard,
+} from "./CustomApiProviderPresetFlow";
+import type { CustomApiProviderPreset } from "./customApiProviderPresets";
 
 const INSTANCE_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
 const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("codex");
@@ -172,6 +177,9 @@ export function AddProviderInstanceDialog({
 
   const [wizardStep, setWizardStep] = useState(0);
   const [addingChatGptAccount, setAddingChatGptAccount] = useState(false);
+  const [selectedCustomPreset, setSelectedCustomPreset] = useState<CustomApiProviderPreset | null>(
+    null,
+  );
   // Drivers the administrator's policy leaves out are not offered at all.
   const managedPolicy = useManagedPolicy(environmentId);
   const featuredDriverOptions = FEATURED_DRIVER_OPTIONS.filter((option) =>
@@ -181,6 +189,11 @@ export function AddProviderInstanceDialog({
     isManagedDriverAllowed(managedPolicy, option.driverKind),
   );
   const acpRegistryAllowed = isManagedDriverAllowed(managedPolicy, ACP_REGISTRY_DRIVER_KIND);
+  const allowClaudePreset = isManagedDriverAllowed(
+    managedPolicy,
+    ProviderDriverKind.make("claudeAgent"),
+  );
+  const allowCodexPreset = isManagedDriverAllowed(managedPolicy, ProviderDriverKind.make("codex"));
   const [driver, setDriver] = useState<ProviderDriverKind>(
     () =>
       (featuredDriverOptions[0] ?? moreDriverOptions[0])?.driverKind ??
@@ -454,6 +467,29 @@ export function AddProviderInstanceDialog({
     );
   }
 
+  if (selectedCustomPreset !== null) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <WizardPopup size="wide">
+          <CustomApiProviderPresetWizard
+            preset={selectedCustomPreset}
+            environmentId={environmentId}
+            environmentLabel={environmentLabel}
+            existingIds={existingIds}
+            allowClaude={allowClaudePreset}
+            allowCodex={allowCodexPreset}
+            onBack={() => setSelectedCustomPreset(null)}
+            onCancel={() => onOpenChange(false)}
+            onCreated={(createdId, createdDriver) => {
+              onCreated?.(createdId, createdDriver);
+              onOpenChange(false);
+            }}
+          />
+        </WizardPopup>
+      </Dialog>
+    );
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <WizardPopup size="wide">
@@ -509,6 +545,12 @@ export function AddProviderInstanceDialog({
                   aria-labelledby="add-instance-driver-label"
                 />
                 <MultipleAccountsNote environmentId={environmentId} driver={driver} />
+                {allowClaudePreset || allowCodexPreset ? (
+                  <CustomApiProviderPresetPicker
+                    disabled={isPreparingRegistryAgent}
+                    onSelectPreset={setSelectedCustomPreset}
+                  />
+                ) : null}
               </div>
 
               {wizardStep === 0 && (moreDriverOptions.length > 0 || acpRegistryAllowed) ? (

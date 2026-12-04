@@ -93,6 +93,44 @@ function claudeProviderModels(
   );
 }
 
+/**
+ * When a custom `ANTHROPIC_BASE_URL` has explicit `customModels` configured (for example
+ * DeepSeek, Zhipu GLM, Kimi, MiniMax, Qwen, SiliconFlow, or OpenRouter), show those configured
+ * models first (plus any gateway-reported non-catalog models) and mark `ANTHROPIC_MODEL` (or the
+ * first custom model) as default rather than Anthropic's built-in Claude slugs.
+ */
+export function resolveClaudeModelsForCustomEndpoint(input: {
+  readonly builtInModels: ReadonlyArray<ServerProviderModel>;
+  readonly reportedModels: ReadonlyArray<ServerProviderModel>;
+  readonly customModels: ClaudeSettings["customModels"];
+  readonly customApiEndpoint: boolean;
+  readonly configuredModel?: string | undefined;
+}): ReadonlyArray<ServerProviderModel> {
+  if (!input.customApiEndpoint || input.customModels.length === 0) {
+    return claudeProviderModels(
+      [...input.builtInModels, ...input.reportedModels],
+      input.customModels,
+    );
+  }
+  const configuredCustomModels = claudeProviderModels([], input.customModels);
+  const customSlugs = new Set(configuredCustomModels.map((model) => model.slug));
+  const extraReportedModels = input.reportedModels.filter((model) => !customSlugs.has(model.slug));
+  const combined = [...configuredCustomModels, ...extraReportedModels];
+  const preferredSlug = input.configuredModel?.trim();
+  const defaultSlug =
+    (preferredSlug && combined.some((model) => model.slug === preferredSlug)
+      ? preferredSlug
+      : undefined) ?? combined[0]?.slug;
+  return combined.map((model) => {
+    if (model.slug === defaultSlug) {
+      return model.isDefault ? model : { ...model, isDefault: true };
+    }
+    if (!model.isDefault) return model;
+    const { isDefault: _isDefault, ...rest } = model;
+    return rest;
+  });
+}
+
 const CLAUDE_PRESENTATION = {
   displayName: "Claude",
   showInteractionModeToggle: true,
@@ -785,6 +823,12 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     probeResult && Result.isSuccess(probeResult) ? probeResult.success : undefined;
   const probeFailure =
     probeResult && Result.isFailure(probeResult) ? probeResult.failure : undefined;
+  const settingsEnv = yield* readClaudeSettingsEnv(claudeSettings, cwd, resolvedEnvironment);
+  const baseUrl = settingsEnv.ANTHROPIC_BASE_URL ?? resolvedEnvironment.ANTHROPIC_BASE_URL;
+  const configuredModel = resolvedEnvironment.ANTHROPIC_MODEL;
+  const customApiEndpoint = customClaudeApiEndpointHost(baseUrl) !== undefined;
+  const endpoint = customApiEndpoint ? URL.parse(baseUrl?.trim() ?? "")?.origin : undefined;
+
   const { models: reportedModels, hasNonCatalogModels } = claudeReportedModels(
     modelCatalog,
     claudeSettings.customModels,
@@ -792,10 +836,13 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   );
   const models = capClaudeCatalogEffort(
     modelCatalog,
-    claudeProviderModels(
-      [...resolveClaudeModelsForVersion(modelCatalog, parsedVersion), ...reportedModels],
-      claudeSettings.customModels,
-    ),
+    resolveClaudeModelsForCustomEndpoint({
+      builtInModels: resolveClaudeModelsForVersion(modelCatalog, parsedVersion),
+      reportedModels,
+      customModels: claudeSettings.customModels,
+      customApiEndpoint,
+      configuredModel,
+    }),
     capabilities?.effortCapSources ?? [],
   );
   // Skills are scanned per project when a composer asks (probeClaudeWorkspaceSnapshot), not at startup.
@@ -827,11 +874,6 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   }
 
   // First-party account fields cannot verify custom endpoint credentials.
-  const baseUrl =
-    (yield* readClaudeSettingsEnv(claudeSettings, cwd, resolvedEnvironment)).ANTHROPIC_BASE_URL ??
-    resolvedEnvironment.ANTHROPIC_BASE_URL;
-  const customApiEndpoint = customClaudeApiEndpointHost(baseUrl) !== undefined;
-  const endpoint = customApiEndpoint ? URL.parse(baseUrl?.trim() ?? "")?.origin : undefined;
   if (!customApiEndpoint && claudeAuthStatus(capabilities) === "unauthenticated") {
     const path = yield* Path.Path;
     const configDir = (yield* makeClaudeEnvironment(claudeSettings, resolvedEnvironment))
