@@ -133,6 +133,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     catalog: ClaudeModelCatalog,
     cwd: string,
   ) => Effect.Effect<ClaudeModelCatalog> = Effect.succeed,
+  instanceEnvOverrides?: Readonly<Record<string, string>>,
 ) {
   const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -278,16 +279,34 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         (cause) => new TextGenerationError({ operation, detail: cause.message, cause }),
       ),
     );
+    const userSettings = investigate
+      ? yield* readClaudeUserSettings(claudeSettings, workingDirectory, claudeEnvironment).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+        )
+      : undefined;
+    const baseSettings = investigate
+      ? investigationSettings(userSettings, launchArgSettings)
+      : launchArgSettings;
+    const userSettingsEnv = Predicate.isObject(userSettings?.env)
+      ? (userSettings.env as Record<string, unknown>)
+      : undefined;
+    const launchSettingsEnv = Predicate.isObject(launchArgSettings?.env)
+      ? (launchArgSettings.env as Record<string, unknown>)
+      : undefined;
+    const hasInstanceEnvOverrides =
+      instanceEnvOverrides !== undefined && Object.keys(instanceEnvOverrides).length > 0;
     const settings = {
-      ...(investigate
-        ? investigationSettings(
-            yield* readClaudeUserSettings(claudeSettings, workingDirectory, claudeEnvironment).pipe(
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-              Effect.provideService(Path.Path, path),
-            ),
-            launchArgSettings,
-          )
-        : launchArgSettings),
+      ...baseSettings,
+      ...(hasInstanceEnvOverrides
+        ? {
+            env: {
+              ...userSettingsEnv,
+              ...instanceEnvOverrides,
+              ...launchSettingsEnv,
+            },
+          }
+        : {}),
       disableAllHooks: true,
       ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
       ...(fastMode ? { fastMode: true } : {}),
@@ -298,17 +317,23 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       settings,
       "Failed to encode Claude CLI settings.",
     );
-    // The user's settings can hold credentials; a file keeps them out of the process list.
-    const settingsArgument = investigate
-      ? yield* fileSystem
-          .makeTempFileScoped({ prefix: "t3code-claude-settings-", suffix: ".json" })
-          .pipe(
-            Effect.tap((filePath) => fileSystem.writeFileString(filePath, settingsJson)),
-            Effect.mapError((cause) =>
-              normalizeCliError("claude", operation, cause, "Failed to write Claude CLI settings"),
-            ),
-          )
-      : settingsJson;
+    // The user's settings and instance env overrides can hold credentials; a file keeps them out of the process list.
+    const settingsArgument =
+      investigate || hasInstanceEnvOverrides
+        ? yield* fileSystem
+            .makeTempFileScoped({ prefix: "t3code-claude-settings-", suffix: ".json" })
+            .pipe(
+              Effect.tap((filePath) => fileSystem.writeFileString(filePath, settingsJson)),
+              Effect.mapError((cause) =>
+                normalizeCliError(
+                  "claude",
+                  operation,
+                  cause,
+                  "Failed to write Claude CLI settings",
+                ),
+              ),
+            )
+        : settingsJson;
 
     // `claude -p` accepts images only as content blocks of a stream-json user message.
     const apiModelId = resolveClaudeCatalogApiModelId(catalog, resolvedModelSelection);

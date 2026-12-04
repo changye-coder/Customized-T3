@@ -1,13 +1,16 @@
 import { describe, expect, it } from "@effect/vitest";
-import { ClaudeSettings } from "@t3tools/contracts";
+import { ClaudeSettings, ProviderInstanceId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { createModelCapabilities } from "@t3tools/shared/model";
 
 import {
+  buildClaudeCapabilitiesProbeQueryOptions,
   makePendingClaudeProvider,
   resolveClaudeModelsForCustomEndpoint,
 } from "./ClaudeProvider.ts";
+import { makeClaudeInstanceSettingsEnv } from "./Drivers/ClaudeHome.ts";
+import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import { resolveCodexModelsForEndpoint } from "./CodexProvider.ts";
 
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
@@ -130,5 +133,80 @@ describe("custom endpoint model resolution", () => {
     });
     expect(nativeOpenAi.map((model) => model.slug)).toEqual(["gpt-6-astra", "qwen3-coder-plus"]);
     expect(nativeOpenAi[0]?.isDefault).toBe(true);
+  });
+
+  it.effect(
+    "builds Claude settings.env overrides from instance env and guards against stale API key collisions",
+    () =>
+      Effect.gen(function* () {
+        const tokenOverrides = yield* makeClaudeInstanceSettingsEnv([
+          {
+            name: "ANTHROPIC_BASE_URL",
+            value: "https://api.deepseek.com/anthropic",
+            sensitive: false,
+          },
+          { name: "ANTHROPIC_AUTH_TOKEN", value: "sk-deepseek", sensitive: true },
+          { name: "CLAUDE_CONFIG_DIR", value: "~/.claude-alt", sensitive: false },
+        ]);
+        expect(tokenOverrides).toEqual({
+          ANTHROPIC_BASE_URL: "https://api.deepseek.com/anthropic",
+          ANTHROPIC_AUTH_TOKEN: "sk-deepseek",
+          ANTHROPIC_API_KEY: "",
+        });
+
+        const apiKeyOverrides = yield* makeClaudeInstanceSettingsEnv([
+          { name: "ANTHROPIC_API_KEY", value: "sk-ant-custom", sensitive: true },
+        ]);
+        expect(apiKeyOverrides).toEqual({
+          ANTHROPIC_API_KEY: "sk-ant-custom",
+          ANTHROPIC_AUTH_TOKEN: "",
+        });
+      }),
+  );
+
+  it("forwards instance env overrides into Claude probe and query settings.env", () => {
+    const tokenOverrides = {
+      ANTHROPIC_BASE_URL: "https://api.deepseek.com/anthropic",
+      ANTHROPIC_AUTH_TOKEN: "sk-deepseek",
+      ANTHROPIC_API_KEY: "",
+    } as const;
+
+    const probeOptions = buildClaudeCapabilitiesProbeQueryOptions({
+      executablePath: "claude",
+      abortController: new AbortController(),
+      environment: {},
+      instanceEnvOverrides: tokenOverrides,
+      cwd: undefined,
+      managedMcpConfig: false,
+      spawnVia: undefined,
+    });
+    expect(probeOptions.settings).toEqual({
+      disableAllHooks: true,
+      env: tokenOverrides,
+    });
+
+    const queryOptions = makeClaudeQueryOptions({
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("claudeAgent_deepseek"),
+        model: "deepseek-flash",
+      },
+      nativeThreadId: "thread-1",
+      resume: false,
+      cwd: null,
+      instanceEnvironmentOverrides: tokenOverrides,
+      sdkSettings: {
+        env: {
+          ANTHROPIC_MODEL: "explicit-launch-arg-model",
+        },
+      },
+    });
+    expect(queryOptions.settings).toMatchObject({
+      env: {
+        ANTHROPIC_BASE_URL: "https://api.deepseek.com/anthropic",
+        ANTHROPIC_AUTH_TOKEN: "sk-deepseek",
+        ANTHROPIC_API_KEY: "",
+        ANTHROPIC_MODEL: "explicit-launch-arg-model",
+      },
+    });
   });
 });

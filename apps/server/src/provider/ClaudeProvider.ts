@@ -298,6 +298,7 @@ export function buildClaudeCapabilitiesProbeQueryOptions(input: {
   readonly executablePath: string;
   readonly abortController: AbortController;
   readonly environment: NodeJS.ProcessEnv;
+  readonly instanceEnvOverrides?: Readonly<Record<string, string>> | undefined;
   readonly cwd: string | undefined;
   readonly managedMcpConfig: boolean;
   readonly spawnVia: LaunchedChild.Spawn | "launcher-thread" | undefined;
@@ -314,7 +315,11 @@ export function buildClaudeCapabilitiesProbeQueryOptions(input: {
     abortController: input.abortController,
     settingSources: [...CLAUDE_CAPABILITIES_PROBE_SETTING_SOURCES],
     // Keep settings for slash-command discovery, but disable hooks so health checks do not run SessionStart repeatedly.
-    settings: { disableAllHooks: true },
+    // Forward instance env overrides via `settings.env` so `~/.claude/settings.json` cannot clobber custom API endpoints.
+    settings: {
+      disableAllHooks: true,
+      ...(input.instanceEnvOverrides ? { env: input.instanceEnvOverrides } : {}),
+    },
     allowedTools: [],
     // Exclude filesystem MCP servers; omit strict mode when managed-mcp.json already excludes them and forbids the flag.
     mcpServers: {},
@@ -519,6 +524,7 @@ const probeClaudeCapabilities = (
   environment?: NodeJS.ProcessEnv,
   cwd?: string,
   includeStatus: boolean | "usageOnly" = true,
+  instanceEnvOverrides?: Readonly<Record<string, string>>,
 ) => {
   const includeUsage = includeStatus !== false;
   const includeSettings = includeStatus === true;
@@ -538,6 +544,7 @@ const probeClaudeCapabilities = (
       ? claudeGatewayDiscoveryGraceMs({
           ...claudeEnvironment,
           ...(yield* readClaudeSettingsEnv(claudeSettings, cwd, claudeEnvironment)),
+          ...instanceEnvOverrides,
         })
       : 0;
     const platform = yield* HostProcess.Platform;
@@ -558,6 +565,7 @@ const probeClaudeCapabilities = (
             executablePath,
             abortController: abort,
             environment: claudeEnvironment,
+            instanceEnvOverrides,
             cwd,
             managedMcpConfig,
             spawnVia,
@@ -672,6 +680,7 @@ export const probeClaudeWorkspaceSnapshot = Effect.fn("probeClaudeWorkspaceSnaps
   machineSnapshot: ServerProvider,
   cwd: string,
   environment?: NodeJS.ProcessEnv,
+  instanceEnvOverrides?: Readonly<Record<string, string>>,
 ): Effect.fn.Return<
   ProviderWorkspaceSnapshot,
   never,
@@ -683,7 +692,13 @@ export const probeClaudeWorkspaceSnapshot = Effect.fn("probeClaudeWorkspaceSnaps
   // A deleted worktree can never answer the probe. Pending would make clients rescan it forever.
   const cwdExists = yield* fileSystem.exists(cwd).pipe(Effect.orElseSucceed(() => true));
   const probeResult = cwdExists
-    ? yield* probeClaudeCapabilities(claudeSettings, environment, cwd, false).pipe(Effect.result)
+    ? yield* probeClaudeCapabilities(
+        claudeSettings,
+        environment,
+        cwd,
+        false,
+        instanceEnvOverrides,
+      ).pipe(Effect.result)
     : undefined;
   const capabilities =
     probeResult && Result.isSuccess(probeResult) ? probeResult.success : undefined;
@@ -711,6 +726,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   /** Shared with the adapter so turn events reuse the scoped-bucket names this probe saw. */
   scopedLimitNames?: Ref.Ref<ClaudeScopedLimitNames>,
   resolveResetCredits?: (version: string) => Effect.Effect<ServerProviderResetCredits | undefined>,
+  instanceEnvOverrides?: Readonly<Record<string, string>>,
 ): Effect.fn.Return<
   ServerProviderDraft,
   never,
@@ -829,8 +845,12 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   const probeFailure =
     probeResult && Result.isFailure(probeResult) ? probeResult.failure : undefined;
   const settingsEnv = yield* readClaudeSettingsEnv(claudeSettings, cwd, resolvedEnvironment);
-  const baseUrl = settingsEnv.ANTHROPIC_BASE_URL ?? resolvedEnvironment.ANTHROPIC_BASE_URL;
-  const configuredModel = resolvedEnvironment.ANTHROPIC_MODEL;
+  const baseUrl =
+    instanceEnvOverrides?.ANTHROPIC_BASE_URL ??
+    settingsEnv.ANTHROPIC_BASE_URL ??
+    resolvedEnvironment.ANTHROPIC_BASE_URL;
+  const configuredModel =
+    instanceEnvOverrides?.ANTHROPIC_MODEL ?? resolvedEnvironment.ANTHROPIC_MODEL;
   const customApiEndpoint = customClaudeApiEndpointHost(baseUrl) !== undefined;
   const endpoint = customApiEndpoint ? URL.parse(baseUrl?.trim() ?? "")?.origin : undefined;
 

@@ -5,7 +5,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
-import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import { expandHomePath, expandHomeVariable } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { parseGitfileTarget } from "../../project/worktreeContainer.ts";
@@ -64,6 +64,46 @@ const CLAUDE_HOST_SESSION_VARIABLES = [
 ];
 
 /**
+ * Builds `settings.env` overrides for a Claude instance's explicit environment variables so
+ * `~/.claude/settings.json` (which outranks `process.env`) cannot hijack custom API endpoints.
+ */
+export const makeClaudeInstanceSettingsEnv = Effect.fn("makeClaudeInstanceSettingsEnv")(function* (
+  instanceEnvironment: ProviderInstanceEnvironment | undefined,
+): Effect.fn.Return<Readonly<Record<string, string>> | undefined> {
+  if (!instanceEnvironment || instanceEnvironment.length === 0) {
+    return undefined;
+  }
+  const home = yield* HostProcess.HomeDirectory;
+  const windows = (yield* HostProcess.Platform) === "win32";
+  const overrides: Record<string, string> = {};
+  for (const variable of instanceEnvironment) {
+    if (typeof variable.value !== "string") continue;
+    const name = windows ? variable.name.toUpperCase() : variable.name;
+    if (name === "CLAUDE_CONFIG_DIR") continue;
+    overrides[name] = expandHomeVariable(name, variable.value, home);
+  }
+  if (Object.keys(overrides).length === 0) {
+    return undefined;
+  }
+  // Prevent a stale ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN in ~/.claude/settings.json from
+  // colliding with the credential variable explicitly configured on this instance.
+  if (
+    overrides.ANTHROPIC_AUTH_TOKEN !== undefined &&
+    overrides.ANTHROPIC_AUTH_TOKEN.trim().length > 0 &&
+    overrides.ANTHROPIC_API_KEY === undefined
+  ) {
+    overrides.ANTHROPIC_API_KEY = "";
+  } else if (
+    overrides.ANTHROPIC_API_KEY !== undefined &&
+    overrides.ANTHROPIC_API_KEY.trim().length > 0 &&
+    overrides.ANTHROPIC_AUTH_TOKEN === undefined
+  ) {
+    overrides.ANTHROPIC_AUTH_TOKEN = "";
+  }
+  return overrides;
+});
+
+/**
  * Base env for the Claude processes T3 Code runs, before `makeClaudeEnvironment`.
  * Claude Code reads its entrypoint from the process env, not its settings `env`, so T3 Code applies that override itself.
  */
@@ -81,6 +121,15 @@ export const mergeClaudeProcessEnvironment = Effect.fn("mergeClaudeProcessEnviro
   // an Electron app they start (T3 Code itself, VS Code) would run as Node and exit.
   delete baseEnvironment.ELECTRON_RUN_AS_NODE;
   const environment = yield* mergeProviderInstanceEnvironment(instanceEnvironment, baseEnvironment);
+  const instanceOverrides = yield* makeClaudeInstanceSettingsEnv(instanceEnvironment);
+  if (instanceOverrides) {
+    if (instanceOverrides.ANTHROPIC_API_KEY === "") {
+      delete environment.ANTHROPIC_API_KEY;
+    }
+    if (instanceOverrides.ANTHROPIC_AUTH_TOKEN === "") {
+      delete environment.ANTHROPIC_AUTH_TOKEN;
+    }
+  }
   // A turned-off Claude never runs, so its settings stay unread.
   if (!config.enabled) return environment;
   const settingsEntrypoint = (yield* readClaudeSettingsEnv(config, undefined, environment))

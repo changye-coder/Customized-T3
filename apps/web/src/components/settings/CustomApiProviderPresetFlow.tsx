@@ -536,6 +536,7 @@ export function CustomApiProviderPresetWizard({
                   onChange={(event) => {
                     setBaseUrl(event.target.value);
                     setProbedUrl(null);
+                    setProbeError(null);
                   }}
                   aria-invalid={hasAttemptedSubmit && baseUrlError !== null}
                 />
@@ -562,7 +563,10 @@ export function CustomApiProviderPresetWizard({
                     placeholder="sk-..."
                     autoComplete="off"
                     value={apiKey}
-                    onChange={(event) => setApiKey(event.target.value)}
+                    onChange={(event) => {
+                      setApiKey(event.target.value);
+                      setProbeError(null);
+                    }}
                     aria-invalid={hasAttemptedSubmit && apiKeyError !== null}
                   />
                   <Button

@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/changye-coder/Customized-T3/releases/tag/0.1.13-r6"><strong>下载 Windows 安装包 (v0.1.13-r6)</strong></a> ·
+  <a href="https://github.com/changye-coder/Customized-T3/releases/tag/0.1.13-r7"><strong>下载 Windows 安装包 (v0.1.13-r7)</strong></a> ·
   <a href="https://github.com/changye-coder/Customized-T3/releases/tag/android-clean-20261129-2eaf774327"><strong>下载 Android 干净版 APK</strong></a> ·
   <a href="https://github.com/changye-coder/Customized-T3/releases">全部 Releases</a> ·
   <a href="./docs/README.md">文档</a>
@@ -47,9 +47,9 @@
 
 ### Windows 桌面端（推荐）
 
-前往本仓库 **[Releases · `0.1.13-r6`](https://github.com/changye-coder/Customized-T3/releases/tag/0.1.13-r6)** 下载安装包（直接覆盖安装即可，保留历史会话与配对配置）：
+前往本仓库 **[Releases · `0.1.13-r7`](https://github.com/changye-coder/Customized-T3/releases/tag/0.1.13-r7)** 下载安装包（直接覆盖安装即可，保留历史会话与配对配置）：
 
-- 直链下载：[`T3-Code-0.1.13-x64.exe`](https://github.com/changye-coder/Customized-T3/releases/download/0.1.13-r6/T3-Code-0.1.13-x64.exe)
+- 直链下载：[`T3-Code-0.1.13-x64.exe`](https://github.com/changye-coder/Customized-T3/releases/download/0.1.13-r7/T3-Code-0.1.13-x64.exe)
 
 ### Android 手机端（干净直连版）
 
