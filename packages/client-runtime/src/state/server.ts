@@ -1957,6 +1957,14 @@ export function createServerEnvironmentAtoms<R, E>(
     }),
     updateSettings,
     mutateProviderInstance: updateSettings,
+    probeCustomApiModels: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:provider:probe-custom-api-models",
+      tag: WS_METHODS.serverProbeCustomApiModels,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => `${environmentId}:${input.engine}:${input.baseUrl}`,
+      },
+    }),
     prepareAcpRegistryAgent: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:acp-registry:prepare",
       tag: WS_METHODS.serverPrepareAcpRegistryAgent,

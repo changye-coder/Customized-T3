@@ -1,8 +1,16 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
+import { ClaudeSettings } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { createModelCapabilities } from "@t3tools/shared/model";
 
-import { resolveClaudeModelsForCustomEndpoint } from "./ClaudeProvider.ts";
+import {
+  makePendingClaudeProvider,
+  resolveClaudeModelsForCustomEndpoint,
+} from "./ClaudeProvider.ts";
 import { resolveCodexModelsForEndpoint } from "./CodexProvider.ts";
+
+const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
 describe("custom endpoint model resolution", () => {
   const defaultCaps = createModelCapabilities({ optionDescriptors: [] });
@@ -60,6 +68,36 @@ describe("custom endpoint model resolution", () => {
     expect(resolved.find((model) => model.slug === "deepseek-reasoner")?.isDefault).toBe(true);
     expect(resolved.find((model) => model.slug === "deepseek-chat")?.isDefault).toBeUndefined();
   });
+
+  it.effect(
+    "does not expose built-in Claude models in pending snapshot for custom Anthropic endpoints",
+    () =>
+      Effect.gen(function* () {
+        const pending = yield* makePendingClaudeProvider(
+          decodeClaudeSettings({
+            enabled: true,
+            binaryPath: "claude",
+            customModels: [
+              { slug: "deepseek-chat", name: "DeepSeek Chat" },
+              { slug: "deepseek-reasoner", name: "DeepSeek Reasoner" },
+            ],
+          }),
+          undefined,
+          {
+            ANTHROPIC_BASE_URL: "https://api.deepseek.com/anthropic",
+            ANTHROPIC_MODEL: "deepseek-reasoner",
+          },
+        );
+
+        expect(pending.models.map((model) => model.slug)).toEqual([
+          "deepseek-chat",
+          "deepseek-reasoner",
+        ]);
+        expect(pending.models.find((model) => model.slug === "deepseek-reasoner")?.isDefault).toBe(
+          true,
+        );
+      }),
+  );
 
   it("prefers configured custom models on custom Codex endpoints instead of built-in GPT models", () => {
     const snapshotModels = [

@@ -48,7 +48,7 @@ describe("customApiProviderPresets", () => {
     expect(claudeBaseUrlEndsWithV1("https://api.example.com/v1/messages/")).toBe(true);
   });
 
-  it("builds a Claude (Anthropic-compatible) instance with sensitive token and default/fast models", () => {
+  it("builds a Claude (Anthropic-compatible) instance with sensitive token and user-selected default/fast models", () => {
     const zhipu = CUSTOM_API_PROVIDER_PRESETS.find((preset) => preset.id === "zhipu")!;
     const instance = buildCustomApiProviderInstanceConfig({
       preset: zhipu,
@@ -57,7 +57,12 @@ describe("customApiProviderPresets", () => {
       accentColor: "#6366f1",
       baseUrl: "https://open.bigmodel.cn/api/anthropic",
       apiKey: "sk-zhipu-secret",
-      modelsText: "glm-5\nglm-4.7\nglm-4.5-air",
+      selectedModels: [
+        { slug: "glm-4.7", name: "GLM-4.7" },
+        { slug: "glm-5", name: "GLM-5" },
+        { slug: "glm-4.5-air", name: "GLM-4.5 Air" },
+      ],
+      defaultModelSlug: "glm-5",
     });
 
     expect(instance.driver).toBe("claudeAgent");
@@ -95,7 +100,11 @@ describe("customApiProviderPresets", () => {
       accentColor: "#3b82f6",
       baseUrl: "https://api.deepseek.com/v1",
       apiKey: "sk-deepseek-secret",
-      modelsText: "deepseek-chat\ndeepseek-reasoner",
+      selectedModels: [
+        { slug: "deepseek-chat", name: "DeepSeek Chat" },
+        { slug: "deepseek-reasoner", name: "DeepSeek Reasoner" },
+      ],
+      defaultModelSlug: "deepseek-chat",
       wireApi: "responses",
     });
 

@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/changye-coder/Customized-T3/releases/tag/0.1.13-r5"><strong>下载 Windows 安装包 (v0.1.13-r5)</strong></a> ·
+  <a href="https://github.com/changye-coder/Customized-T3/releases/tag/0.1.13-r6"><strong>下载 Windows 安装包 (v0.1.13-r6)</strong></a> ·
   <a href="https://github.com/changye-coder/Customized-T3/releases/tag/android-clean-20261129-2eaf774327"><strong>下载 Android 干净版 APK</strong></a> ·
   <a href="https://github.com/changye-coder/Customized-T3/releases">全部 Releases</a> ·
   <a href="./docs/README.md">文档</a>
@@ -35,7 +35,7 @@
   - **托盘后台运行**（`#32496`）：可在 **Settings → Labs → Keep running in tray** 开启，关闭窗口后最小化到系统托盘，保持后台 Agent 与远程连接不断开；
   - **`Ctrl+Tab` 最近会话切换器**（`#36480`）、输入框 `:` 展开本地 Skill 到提示词（`#45126`）、跨项目移动会话、Plan 文本引用、助手回复不再隐藏在折叠块中；
   - **实时 Token 速率与提示词缓存命中率**统计，叠加前端渲染重渲染优化（`#48244`）与未改文件轮次免重复 git 快照提速。
-- **中国模型与自定义 API 一键预设**：在 **设置 → 提供方 → 添加提供方** 中直接提供 **DeepSeek、智谱 GLM、Kimi、MiniMax、阿里云百炼 Qwen、硅基流动 SiliconFlow、OpenRouter 与自定义兼容接口** 一键向导，同时支持 **Claude（Anthropic 兼容）** 与 **Codex（OpenAI 兼容）** 引擎，填入 API Key 即可创建隔离实例，并自动优先展示所配模型与默认模型。
+- **中国模型与自定义 API 一键预设**：在 **设置 → 提供方 → 添加提供方** 中直接提供 **DeepSeek、智谱 GLM、Kimi、MiniMax、阿里云百炼 Qwen、硅基流动 SiliconFlow、OpenRouter 与自定义兼容接口** 一键向导，同时支持 **Claude（Anthropic 兼容）** 与 **Codex（OpenAI 兼容）** 引擎；填入 API Key 后可实时**检测连接并拉取远端可用模型**，自由勾选要导入的模型与默认模型（不再默认塞入 Claude 内置模型）。
 - **Windows / 中文与局域网互联增强**：
   - **Tailscale 免 HTTPS（`*.ts.net` MagicDNS HTTP）+ 私网局域网 IP（`10.x` / `172.16-31.x` / `192.168.x`）纯 HTTP 互联**（融合 `#48213` + `#29709`，加密通道优先且不降级）；
   - 大 GBK 文本与 CSV 首屏预览正确保留中文不乱码（`#48133`、`#48146`），修复 Windows 终端粘贴 CRLF 多空行问题（`#48112`），全量同步 GT v12 中文翻译目录。
@@ -47,9 +47,9 @@
 
 ### Windows 桌面端（推荐）
 
-前往本仓库 **[Releases · `0.1.13-r5`](https://github.com/changye-coder/Customized-T3/releases/tag/0.1.13-r5)** 下载安装包（直接覆盖安装即可，保留历史会话与配对配置）：
+前往本仓库 **[Releases · `0.1.13-r6`](https://github.com/changye-coder/Customized-T3/releases/tag/0.1.13-r6)** 下载安装包（直接覆盖安装即可，保留历史会话与配对配置）：
 
-- 直链下载：[`T3-Code-0.1.13-x64.exe`](https://github.com/changye-coder/Customized-T3/releases/download/0.1.13-r5/T3-Code-0.1.13-x64.exe)
+- 直链下载：[`T3-Code-0.1.13-x64.exe`](https://github.com/changye-coder/Customized-T3/releases/download/0.1.13-r6/T3-Code-0.1.13-x64.exe)
 
 ### Android 手机端（干净直连版）
 

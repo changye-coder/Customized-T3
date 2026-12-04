@@ -254,10 +254,6 @@ export const CUSTOM_API_PROVIDER_PRESETS: ReadonlyArray<CustomApiProviderPreset>
   },
 ];
 
-export function formatPresetModelsText(models: ReadonlyArray<CustomApiPresetModel>): string {
-  return models.map((model) => model.slug).join("\n");
-}
-
 /**
  * Parses newline- or comma-separated model IDs, optionally carrying a display name via `slug | Name`.
  * Preserves preset display names when the slug matches a known preset model.
@@ -372,7 +368,8 @@ export interface BuildCustomApiInstanceInput {
   readonly accentColor: string;
   readonly baseUrl: string;
   readonly apiKey: string;
-  readonly modelsText: string;
+  readonly selectedModels: ReadonlyArray<CustomModelEntry>;
+  readonly defaultModelSlug?: string | undefined;
   readonly wireApi?: CodexWireApi;
 }
 
@@ -380,15 +377,34 @@ export function buildCustomApiProviderInstanceConfig(
   input: BuildCustomApiInstanceInput,
 ): ProviderInstanceConfig {
   const endpoint = input.preset.endpoints[input.engine];
-  const models = parsePresetModelList(input.modelsText, endpoint.models);
+  const dedupedModels: CustomModelEntry[] = [];
+  const seen = new Set<string>();
+  for (const entry of input.selectedModels) {
+    const slug = entry.slug.trim();
+    if (slug.length === 0 || seen.has(slug)) continue;
+    seen.add(slug);
+    const name = entry.name?.trim();
+    dedupedModels.push(name && name !== slug ? { slug, name } : { slug });
+  }
+
+  const trimmedDefault = input.defaultModelSlug?.trim();
+  const orderedModels =
+    trimmedDefault && dedupedModels.some((model) => model.slug === trimmedDefault)
+      ? [
+          ...dedupedModels.filter((model) => model.slug === trimmedDefault),
+          ...dedupedModels.filter((model) => model.slug !== trimmedDefault),
+        ]
+      : dedupedModels;
+
   const trimmedBaseUrl = input.baseUrl.trim();
   const trimmedApiKey = input.apiKey.trim();
   const trimmedLabel = input.displayName.trim() || input.preset.label;
-  const primaryModel = models[0]?.slug;
+  const primaryModel = orderedModels[0]?.slug;
 
   if (input.engine === "claudeAgent") {
     const fastModel =
-      (endpoint.fastModelSlug && models.some((model) => model.slug === endpoint.fastModelSlug)
+      (endpoint.fastModelSlug &&
+      orderedModels.some((model) => model.slug === endpoint.fastModelSlug)
         ? endpoint.fastModelSlug
         : undefined) ?? primaryModel;
     const environment: ProviderInstanceEnvironmentVariable[] = [
@@ -415,7 +431,7 @@ export function buildCustomApiProviderInstanceConfig(
       displayName: trimmedLabel,
       ...(input.accentColor ? { accentColor: input.accentColor } : {}),
       environment,
-      ...(models.length > 0 ? { config: { customModels: models } } : {}),
+      ...(orderedModels.length > 0 ? { config: { customModels: orderedModels } } : {}),
     };
   }
 
@@ -440,7 +456,7 @@ export function buildCustomApiProviderInstanceConfig(
     config: {
       setupMode: "existing",
       launchArgs,
-      ...(models.length > 0 ? { customModels: models } : {}),
+      ...(orderedModels.length > 0 ? { customModels: orderedModels } : {}),
     },
   };
 }

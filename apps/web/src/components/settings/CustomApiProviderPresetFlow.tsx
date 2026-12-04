@@ -3,28 +3,47 @@ import {
   deriveInstanceId,
 } from "@t3tools/client-runtime/provider-instance-ids";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import {
   AuthProvidersManageScope,
   ProviderDriverKind,
   ProviderInstanceId,
+  type CustomApiProbedModel,
+  type CustomModelEntry,
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { EyeIcon, EyeOffIcon, GlobeIcon } from "lucide-react";
+import {
+  CheckCircle2Icon,
+  EyeIcon,
+  EyeOffIcon,
+  GlobeIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  SearchIcon,
+  StarIcon,
+  XIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
 import { m as resolveMessage } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import { normalizeProviderAccentColor } from "../../providerInstances";
+import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { Textarea } from "../ui/textarea";
+import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { WizardFooter, WizardHeader, WizardPanel } from "../ui/wizard";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
@@ -34,7 +53,6 @@ import {
   buildCustomApiProviderInstanceConfig,
   claudeBaseUrlEndsWithV1,
   CUSTOM_API_PROVIDER_PRESETS,
-  formatPresetModelsText,
   isValidHttpBaseUrl,
   parsePresetModelList,
   type CodexWireApi,
@@ -126,6 +144,9 @@ export function CustomApiProviderPresetWizard({
   const m = useMessages();
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
+  const probeModelsCommand = useAtomCommand(serverEnvironment.probeCustomApiModels, {
+    reportFailure: false,
+  });
 
   const initialEngine: CustomApiEngine = allowClaude ? "claudeAgent" : "codex";
   const resolvedPresetLabel = m(preset.label);
@@ -136,15 +157,22 @@ export function CustomApiProviderPresetWizard({
   const [baseUrl, setBaseUrl] = useState<string>(preset.endpoints[initialEngine].baseUrl);
   const [apiKey, setApiKey] = useState<string>("");
   const [showApiKey, setShowApiKey] = useState<boolean>(false);
-  const [modelsText, setModelsText] = useState<string>(() =>
-    formatPresetModelsText(preset.endpoints[initialEngine].models),
-  );
   const [wireApi, setWireApi] = useState<CodexWireApi>("responses");
+
+  // Live-discovered & user-selected models (starts empty — never pre-fills Claude defaults).
+  const [probedModels, setProbedModels] = useState<ReadonlyArray<CustomApiProbedModel>>([]);
+  const [probedUrl, setProbedUrl] = useState<string | null>(null);
+  const [probeError, setProbeError] = useState<string | null>(null);
+  const [isProbing, setIsProbing] = useState<boolean>(false);
+  const [modelSearch, setModelSearch] = useState<string>("");
+  const [manualModelInput, setManualModelInput] = useState<string>("");
+  const [selectedModels, setSelectedModels] = useState<ReadonlyArray<CustomModelEntry>>([]);
+  const [defaultModelSlug, setDefaultModelSlug] = useState<string | null>(null);
+
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
 
   const activeEndpoint = preset.endpoints[engine];
-  const parsedModels = parsePresetModelList(modelsText, activeEndpoint.models);
   const driverKind = ProviderDriverKind.make(engine);
 
   const instanceId =
@@ -171,7 +199,32 @@ export function CustomApiProviderPresetWizard({
     ? gt`Enter a valid http:// or https:// API base URL.`
     : null;
   const apiKeyError = apiKey.trim().length === 0 ? gt`API key is required.` : null;
+  const modelsError =
+    selectedModels.length === 0
+      ? gt`Fetch and select at least one model to import, or add a model ID manually.`
+      : null;
   const showClaudeV1Warning = engine === "claudeAgent" && claudeBaseUrlEndsWithV1(baseUrl);
+
+  const selectedSlugSet = new Set(selectedModels.map((model) => model.slug));
+  const effectiveDefaultSlug =
+    defaultModelSlug && selectedSlugSet.has(defaultModelSlug)
+      ? defaultModelSlug
+      : (selectedModels[0]?.slug ?? null);
+
+  const normalizedSearch = modelSearch.trim().toLowerCase();
+  const visibleProbedModels =
+    normalizedSearch.length === 0
+      ? probedModels
+      : probedModels.filter(
+          (model) =>
+            model.id.toLowerCase().includes(normalizedSearch) ||
+            (model.name?.toLowerCase().includes(normalizedSearch) ?? false) ||
+            (model.ownedBy?.toLowerCase().includes(normalizedSearch) ?? false),
+        );
+
+  const allVisibleSelected =
+    visibleProbedModels.length > 0 &&
+    visibleProbedModels.every((model) => selectedSlugSet.has(model.id));
 
   const handleEngineChange = (nextEngine: CustomApiEngine) => {
     if (nextEngine === engine) return;
@@ -181,17 +234,130 @@ export function CustomApiProviderPresetWizard({
     if (baseUrl.trim() === "" || baseUrl.trim() === prevEndpoint.baseUrl) {
       setBaseUrl(nextEndpoint.baseUrl);
     }
-    const prevDefaultModelsText = formatPresetModelsText(prevEndpoint.models);
-    if (modelsText.trim() === "" || modelsText.trim() === prevDefaultModelsText) {
-      setModelsText(formatPresetModelsText(nextEndpoint.models));
-    }
+    setProbedModels([]);
+    setProbedUrl(null);
+    setProbeError(null);
     setInstanceIdOverride(null);
+  };
+
+  const toggleModelSelection = (entry: CustomModelEntry) => {
+    setSelectedModels((current) => {
+      const exists = current.some((model) => model.slug === entry.slug);
+      if (exists) {
+        const next = current.filter((model) => model.slug !== entry.slug);
+        if (defaultModelSlug === entry.slug) {
+          setDefaultModelSlug(next[0]?.slug ?? null);
+        }
+        return next;
+      }
+      const next = [...current, entry];
+      if (defaultModelSlug === null) {
+        setDefaultModelSlug(entry.slug);
+      }
+      return next;
+    });
+  };
+
+  const toggleAllVisibleProbed = () => {
+    if (allVisibleSelected) {
+      const visibleIds = new Set(visibleProbedModels.map((model) => model.id));
+      setSelectedModels((current) => {
+        const next = current.filter((model) => !visibleIds.has(model.slug));
+        if (defaultModelSlug && !next.some((model) => model.slug === defaultModelSlug)) {
+          setDefaultModelSlug(next[0]?.slug ?? null);
+        }
+        return next;
+      });
+      return;
+    }
+    setSelectedModels((current) => {
+      const existing = new Set(current.map((model) => model.slug));
+      const additions: CustomModelEntry[] = [];
+      for (const model of visibleProbedModels) {
+        if (existing.has(model.id)) continue;
+        existing.add(model.id);
+        additions.push(model.name ? { slug: model.id, name: model.name } : { slug: model.id });
+      }
+      const next = [...current, ...additions];
+      if (defaultModelSlug === null && next[0]) {
+        setDefaultModelSlug(next[0].slug);
+      }
+      return next;
+    });
+  };
+
+  const handleAddManualModel = () => {
+    const parsedEntries = parsePresetModelList(manualModelInput, activeEndpoint.models);
+    if (parsedEntries.length === 0) return;
+    setSelectedModels((current) => {
+      const existing = new Set(current.map((model) => model.slug));
+      const additions = parsedEntries.filter((entry) => !existing.has(entry.slug));
+      if (additions.length === 0) return current;
+      const next = [...current, ...additions];
+      if (defaultModelSlug === null && next[0]) {
+        setDefaultModelSlug(next[0].slug);
+      }
+      return next;
+    });
+    setManualModelInput("");
+  };
+
+  const handleLoadSuggestedModels = () => {
+    const suggested: CustomApiProbedModel[] = activeEndpoint.models.map((model) => ({
+      id: model.slug,
+      name: model.name,
+    }));
+    if (suggested.length === 0) return;
+    setProbedModels((current) => {
+      const existing = new Set(current.map((item) => item.id));
+      return [...current, ...suggested.filter((item) => !existing.has(item.id))];
+    });
+  };
+
+  const handleFetchModels = async () => {
+    if (!readEnvironmentScope(environmentId, AuthProvidersManageScope) || isProbing) return;
+    if (baseUrlError !== null || apiKeyError !== null) {
+      setHasAttemptedSubmit(true);
+      return;
+    }
+    setIsProbing(true);
+    setProbeError(null);
+    const result = await probeModelsCommand({
+      environmentId,
+      input: {
+        engine,
+        baseUrl: baseUrl.trim(),
+        apiKey: apiKey.trim(),
+      },
+    });
+    setIsProbing(false);
+    if (result._tag === "Success") {
+      setProbedModels(result.value.models);
+      setProbedUrl(result.value.probedUrl);
+      setModelSearch("");
+      return;
+    }
+    if (!isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      setProbeError(
+        error instanceof Error
+          ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
+          : gt`Could not fetch models from this endpoint.`,
+      );
+    }
   };
 
   const handleSave = async () => {
     if (!readEnvironmentScope(environmentId, AuthProvidersManageScope) || isSaving) return;
     setHasAttemptedSubmit(true);
-    if (instanceIdError !== null || baseUrlError !== null || apiKeyError !== null) return;
+    if (
+      instanceIdError !== null ||
+      baseUrlError !== null ||
+      apiKeyError !== null ||
+      modelsError !== null
+    ) {
+      return;
+    }
 
     const normalizedAccentColor = normalizeProviderAccentColor(accentColor) ?? preset.accentColor;
     const nextInstance = buildCustomApiProviderInstanceConfig({
@@ -201,7 +367,8 @@ export function CustomApiProviderPresetWizard({
       accentColor: normalizedAccentColor,
       baseUrl,
       apiKey,
-      modelsText,
+      selectedModels,
+      defaultModelSlug: effectiveDefaultSlug ?? undefined,
       wireApi,
     });
     const brandedId = ProviderInstanceId.make(instanceId);
@@ -366,7 +533,10 @@ export function CustomApiProviderPresetWizard({
                   className="w-full @min-[32rem]/settings-row:w-72"
                   placeholder={activeEndpoint.baseUrlPlaceholder}
                   value={baseUrl}
-                  onChange={(event) => setBaseUrl(event.target.value)}
+                  onChange={(event) => {
+                    setBaseUrl(event.target.value);
+                    setProbedUrl(null);
+                  }}
                   aria-invalid={hasAttemptedSubmit && baseUrlError !== null}
                 />
               }
@@ -434,34 +604,218 @@ export function CustomApiProviderPresetWizard({
                 }
               />
             ) : null}
-
-            <SettingsRow
-              title={<label htmlFor="custom-preset-models">{gt`Models`}</label>}
-              description={gt`One model ID per line (the first model is used as the default).`}
-              status={
-                parsedModels.length > 0 ? (
-                  <span className="text-muted-foreground">
-                    {gt`${{ count: parsedModels.length }} configured · Default: ${{ model: parsedModels[0]!.slug }}`}
-                  </span>
-                ) : (
-                  <span className="text-muted-foreground">
-                    {gt`Optional. Leave empty to use the engine's reported models.`}
-                  </span>
-                )
-              }
-              control={
-                <Textarea
-                  id="custom-preset-models"
-                  size="sm"
-                  rows={3}
-                  className="w-full @min-[32rem]/settings-row:w-72"
-                  placeholder={gt`e.g. deepseek-chat`}
-                  value={modelsText}
-                  onChange={(event) => setModelsText(event.target.value)}
-                />
-              }
-            />
           </SettingsGroup>
+
+          <div className="grid gap-3 rounded-lg border border-border/70 bg-muted/20 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-sm font-medium text-foreground">{gt`Models to import`}</div>
+                <p className="text-xs text-muted-foreground">
+                  {gt`Fetch reachable models from this API and choose only the ones you want to import.`}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {activeEndpoint.models.length > 0 ? (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost-muted"
+                    disabled={isProbing || isSaving}
+                    onClick={handleLoadSuggestedModels}
+                  >
+                    {gt`Suggested models`}
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!canManageProviders || isProbing || isSaving}
+                  onClick={() => void handleFetchModels()}
+                >
+                  {isProbing ? (
+                    <Spinner className="size-3.5" />
+                  ) : (
+                    <RefreshCwIcon className="size-3.5" />
+                  )}
+                  {isProbing ? gt`Fetching models...` : gt`Test & fetch models`}
+                </Button>
+              </div>
+            </div>
+
+            {probedUrl ? (
+              <div className="flex items-center gap-1.5 text-xs text-success-foreground">
+                <CheckCircle2Icon className="size-3.5 shrink-0" aria-hidden />
+                <span className="truncate">
+                  {gt`Connected · Found ${{ count: probedModels.length }} models`}
+                </span>
+              </div>
+            ) : null}
+
+            {probeError ? (
+              <Alert variant="error">
+                <AlertDescription>{probeError}</AlertDescription>
+              </Alert>
+            ) : null}
+
+            {probedModels.length > 0 ? (
+              <div className="grid gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-40 flex-1">
+                    <InputGroup>
+                      <InputGroupAddon align="inline-start">
+                        <SearchIcon />
+                      </InputGroupAddon>
+                      <InputGroupInput
+                        size="sm"
+                        aria-label={gt`Filter fetched models`}
+                        placeholder={gt`Filter models by ID or name`}
+                        value={modelSearch}
+                        onValueChange={setModelSearch}
+                      />
+                    </InputGroup>
+                  </div>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost-muted"
+                    disabled={visibleProbedModels.length === 0}
+                    onClick={toggleAllVisibleProbed}
+                  >
+                    {allVisibleSelected ? gt`Clear visible` : gt`Select all visible`}
+                  </Button>
+                </div>
+
+                <div className="max-h-48 divide-y divide-border/50 overflow-y-auto rounded-md border border-border/60 bg-background">
+                  {visibleProbedModels.length === 0 ? (
+                    <div className="px-3 py-4 text-center text-xs text-muted-foreground">
+                      {gt`No matching models.`}
+                    </div>
+                  ) : (
+                    visibleProbedModels.map((model) => {
+                      const checked = selectedSlugSet.has(model.id);
+                      const isDefault = effectiveDefaultSlug === model.id;
+                      const entry: CustomModelEntry = model.name
+                        ? { slug: model.id, name: model.name }
+                        : { slug: model.id };
+                      return (
+                        <div
+                          key={model.id}
+                          className="flex items-center gap-2.5 px-2.5 py-1.5 text-xs hover:bg-muted/40"
+                        >
+                          <Checkbox
+                            checked={checked}
+                            aria-label={model.id}
+                            onCheckedChange={() => toggleModelSelection(entry)}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => toggleModelSelection(entry)}
+                            className="min-w-0 flex-1 text-left outline-none"
+                          >
+                            <span className="block truncate font-mono text-foreground">
+                              {model.id}
+                            </span>
+                            {model.name && model.name !== model.id ? (
+                              <span className="block truncate text-2xs text-muted-foreground">
+                                {model.name}
+                              </span>
+                            ) : null}
+                          </button>
+                          {model.ownedBy ? (
+                            <Badge size="sm" variant="outline">
+                              {model.ownedBy}
+                            </Badge>
+                          ) : null}
+                          {checked ? (
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant={isDefault ? "secondary" : "ghost-muted"}
+                              onClick={() => setDefaultModelSlug(model.id)}
+                            >
+                              <StarIcon className="size-3" />
+                              {isDefault ? gt`Default` : gt`Set default`}
+                            </Button>
+                          ) : null}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            ) : null}
+
+            <div className="flex items-center gap-2">
+              <Input
+                size="sm"
+                className="min-w-0 flex-1"
+                aria-label={gt`Add model ID manually`}
+                placeholder={gt`Add a model ID manually (e.g. deepseek-chat)`}
+                value={manualModelInput}
+                onChange={(event) => setManualModelInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    handleAddManualModel();
+                  }
+                }}
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={manualModelInput.trim().length === 0}
+                onClick={handleAddManualModel}
+              >
+                <PlusIcon className="size-3.5" />
+                {gt`Add`}
+              </Button>
+            </div>
+
+            {selectedModels.length > 0 ? (
+              <div className="grid gap-1.5">
+                <div className="text-xs text-muted-foreground">
+                  {gt`${{ count: selectedModels.length }} selected · Default: ${{ model: effectiveDefaultSlug ?? selectedModels[0]!.slug }}`}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedModels.map((model) => {
+                    const isDefault = effectiveDefaultSlug === model.slug;
+                    return (
+                      <span
+                        key={model.slug}
+                        className="inline-flex items-center gap-1 rounded-md border border-border/70 bg-background px-2 py-0.5 text-xs"
+                      >
+                        <button
+                          type="button"
+                          aria-label={isDefault ? gt`Default` : gt`Set default`}
+                          onClick={() => setDefaultModelSlug(model.slug)}
+                          className="inline-flex items-center gap-1 text-foreground hover:text-primary"
+                        >
+                          {isDefault ? (
+                            <StarIcon className="size-3 text-primary" aria-hidden />
+                          ) : null}
+                          <span className="max-w-48 truncate font-mono">{model.slug}</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={gt`Remove ${{ model: model.slug }}`}
+                          onClick={() => toggleModelSelection(model)}
+                          className="text-muted-foreground hover:text-foreground"
+                        >
+                          <XIcon className="size-3" />
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : hasAttemptedSubmit && modelsError ? (
+              <p role="alert" className="text-xs text-destructive">
+                {modelsError}
+              </p>
+            ) : null}
+          </div>
 
           {engine === "codex" ? (
             <Alert variant="info">
