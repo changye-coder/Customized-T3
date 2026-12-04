@@ -12,6 +12,31 @@ import { parseGitfileTarget } from "../../project/worktreeContainer.ts";
 import { readClaudeSettingsEnv } from "./ClaudeSkills.ts";
 
 const quotePath = Schema.encodeSync(Schema.fromJsonString(Schema.String));
+const encodeSettingsJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+/**
+ * Writes Claude `--settings` JSON to a private (0600) temp file so `settings.env` credentials
+ * never appear in child-process CLI arguments.
+ */
+export const writeClaudeTempSettingsFile = Effect.fn("writeClaudeTempSettingsFile")(function* (
+  settings: Readonly<Record<string, unknown>>,
+): Effect.fn.Return<
+  { readonly filePath: string; readonly cleanup: Effect.Effect<void> },
+  never,
+  FileSystem.FileSystem
+> {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const json = yield* encodeSettingsJson(settings).pipe(Effect.orDie);
+  const filePath = yield* fileSystem
+    .makeTempFile({ prefix: "t3code-claude-settings-", suffix: ".json" })
+    .pipe(Effect.orDie);
+  yield* fileSystem.chmod(filePath, 0o600).pipe(Effect.ignore);
+  yield* fileSystem.writeFileString(filePath, json).pipe(Effect.orDie);
+  return {
+    filePath,
+    cleanup: fileSystem.remove(filePath).pipe(Effect.ignore),
+  };
+});
 
 export const resolveClaudeHomePath = Effect.fn("resolveClaudeHomePath")(function* (
   config: Pick<ClaudeSettings, "homePath">,
@@ -85,20 +110,29 @@ export const makeClaudeInstanceSettingsEnv = Effect.fn("makeClaudeInstanceSettin
   if (Object.keys(overrides).length === 0) {
     return undefined;
   }
-  // Prevent a stale ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN in ~/.claude/settings.json from
-  // colliding with the credential variable explicitly configured on this instance.
-  if (
+  // Prevent stale auth/backend flags in ~/.claude/settings.json from colliding with this instance.
+  const hasExplicitAuthToken =
     overrides.ANTHROPIC_AUTH_TOKEN !== undefined &&
-    overrides.ANTHROPIC_AUTH_TOKEN.trim().length > 0 &&
-    overrides.ANTHROPIC_API_KEY === undefined
-  ) {
+    overrides.ANTHROPIC_AUTH_TOKEN.trim().length > 0;
+  const hasExplicitApiKey =
+    overrides.ANTHROPIC_API_KEY !== undefined && overrides.ANTHROPIC_API_KEY.trim().length > 0;
+  const hasExplicitBaseUrl =
+    overrides.ANTHROPIC_BASE_URL !== undefined && overrides.ANTHROPIC_BASE_URL.trim().length > 0;
+  if (hasExplicitAuthToken && overrides.ANTHROPIC_API_KEY === undefined) {
     overrides.ANTHROPIC_API_KEY = "";
-  } else if (
-    overrides.ANTHROPIC_API_KEY !== undefined &&
-    overrides.ANTHROPIC_API_KEY.trim().length > 0 &&
-    overrides.ANTHROPIC_AUTH_TOKEN === undefined
-  ) {
+  } else if (hasExplicitApiKey && overrides.ANTHROPIC_AUTH_TOKEN === undefined) {
     overrides.ANTHROPIC_AUTH_TOKEN = "";
+  }
+  if (hasExplicitBaseUrl || hasExplicitAuthToken || hasExplicitApiKey) {
+    if (overrides.CLAUDE_CODE_OAUTH_TOKEN === undefined) {
+      overrides.CLAUDE_CODE_OAUTH_TOKEN = "";
+    }
+    if (overrides.CLAUDE_CODE_USE_BEDROCK === undefined) {
+      overrides.CLAUDE_CODE_USE_BEDROCK = "";
+    }
+    if (overrides.CLAUDE_CODE_USE_VERTEX === undefined) {
+      overrides.CLAUDE_CODE_USE_VERTEX = "";
+    }
   }
   return overrides;
 });
@@ -123,11 +157,16 @@ export const mergeClaudeProcessEnvironment = Effect.fn("mergeClaudeProcessEnviro
   const environment = yield* mergeProviderInstanceEnvironment(instanceEnvironment, baseEnvironment);
   const instanceOverrides = yield* makeClaudeInstanceSettingsEnv(instanceEnvironment);
   if (instanceOverrides) {
-    if (instanceOverrides.ANTHROPIC_API_KEY === "") {
-      delete environment.ANTHROPIC_API_KEY;
-    }
-    if (instanceOverrides.ANTHROPIC_AUTH_TOKEN === "") {
-      delete environment.ANTHROPIC_AUTH_TOKEN;
+    for (const suppressedKey of [
+      "ANTHROPIC_API_KEY",
+      "ANTHROPIC_AUTH_TOKEN",
+      "CLAUDE_CODE_OAUTH_TOKEN",
+      "CLAUDE_CODE_USE_BEDROCK",
+      "CLAUDE_CODE_USE_VERTEX",
+    ] as const) {
+      if (instanceOverrides[suppressedKey] === "") {
+        delete environment[suppressedKey];
+      }
     }
   }
   // A turned-off Claude never runs, so its settings stay unread.

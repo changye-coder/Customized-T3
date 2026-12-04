@@ -38,11 +38,15 @@ describe("CustomApiModelProbe", () => {
       ),
       [
         "https://coding.dashscope.aliyuncs.com/apps/anthropic/v1/models",
-        "https://dashscope.aliyuncs.com/compatible-mode/v1/models",
         "https://coding.dashscope.aliyuncs.com/compatible-mode/v1/models",
         "https://coding.dashscope.aliyuncs.com/v1/models",
         "https://coding.dashscope.aliyuncs.com/apps/anthropic/models",
       ],
+    );
+
+    assert.deepEqual(
+      buildCustomApiModelsCandidateUrls("claudeAgent", "https://api.example.com/v1/messages"),
+      ["https://api.example.com/v1/models"],
     );
   });
 
@@ -126,5 +130,45 @@ describe("CustomApiModelProbe", () => {
         assert.include(outcome.failure.detail, "Authentication failed");
       }
     }),
+  );
+
+  it.effect(
+    "cancels streaming responses that exceed the 2 MB size cap without content-length",
+    () =>
+      Effect.gen(function* () {
+        let cancelled = false;
+        const chunk = new Uint8Array(600 * 1024);
+        let emitted = 0;
+        const outcome = yield* probeCustomApiModels(
+          {
+            engine: "codex",
+            baseUrl: "https://api.example.com/v1",
+            apiKey: "sk-test",
+          },
+          async () =>
+            new Response(
+              new ReadableStream<Uint8Array>({
+                pull(controller) {
+                  emitted += 1;
+                  if (emitted <= 10) {
+                    controller.enqueue(chunk);
+                  } else {
+                    controller.close();
+                  }
+                },
+                cancel() {
+                  cancelled = true;
+                },
+              }),
+              { status: 200 },
+            ),
+        ).pipe(Effect.result);
+
+        assert.isTrue(cancelled);
+        assert.isTrue(Result.isFailure(outcome));
+        if (Result.isFailure(outcome)) {
+          assert.include(outcome.failure.detail, "size limit");
+        }
+      }),
   );
 });

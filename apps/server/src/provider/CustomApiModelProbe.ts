@@ -5,6 +5,7 @@ import {
   type CustomApiModelProbeResult,
   type CustomApiProbedModel,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -12,6 +13,7 @@ import * as Schema from "effect/Schema";
 const decodeUnknownJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 const PROBE_TIMEOUT_MS = 12_000;
+const TOTAL_PROBE_TIMEOUT_MS = 20_000;
 const MAX_PROBED_MODELS = 500;
 const MAX_PROBE_RESPONSE_BYTES = 2 * 1024 * 1024;
 
@@ -62,11 +64,9 @@ export function buildCustomApiModelsCandidateUrls(
     if (parsed.hostname === "open.bigmodel.cn" && /\/api\/anthropic$/iu.test(pathname)) {
       appendUnique(candidates, `${origin}/api/paas/v4/models`);
     }
-    if (
-      parsed.hostname === "dashscope.aliyuncs.com" ||
-      parsed.hostname.endsWith(".dashscope.aliyuncs.com")
-    ) {
-      appendUnique(candidates, "https://dashscope.aliyuncs.com/compatible-mode/v1/models");
+    // Only probe same-origin fallbacks so the API key is never sent to a host the user did not enter.
+    if (parsed.hostname === "dashscope.aliyuncs.com") {
+      appendUnique(candidates, `${origin}/compatible-mode/v1/models`);
     }
 
     if (/\/apps\/anthropic$/iu.test(pathname)) {
@@ -83,7 +83,9 @@ export function buildCustomApiModelsCandidateUrls(
       appendUnique(candidates, `${root}/models`);
     }
 
-    appendUnique(candidates, `${normalizedBase}/models`);
+    if (!/\/v1\/messages$/iu.test(pathname)) {
+      appendUnique(candidates, `${normalizedBase}/models`);
+    }
     return candidates;
   }
 
@@ -166,6 +168,46 @@ function extractResponseErrorMessage(payload: unknown): string | undefined {
   return undefined;
 }
 
+/** Reads up to `maxBytes` from a Response stream, canceling immediately if the body overflows. */
+async function readBoundedResponseText(
+  response: Response,
+  maxBytes: number,
+): Promise<string | null> {
+  const contentLength = Number(response.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    await response.body?.cancel();
+    return null;
+  }
+  const reader = response.body?.getReader();
+  if (!reader) {
+    const text = await response.text();
+    return Buffer.byteLength(text, "utf8") <= maxBytes ? text : null;
+  }
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(combined);
+}
+
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 export const probeCustomApiModels = Effect.fn("CustomApiModelProbe.probe")(function* (
@@ -192,26 +234,33 @@ export const probeCustomApiModels = Effect.fn("CustomApiModelProbe.probe")(funct
 
   let authFailure: { readonly status: number; readonly detail: string } | null = null;
   let lastFailure: { readonly status?: number; readonly detail: string } | null = null;
+  const deadlineMs = (yield* Clock.currentTimeMillis) + TOTAL_PROBE_TIMEOUT_MS;
 
   for (const url of candidates) {
+    const remainingMs = deadlineMs - (yield* Clock.currentTimeMillis);
+    if (remainingMs <= 0) {
+      lastFailure ??= { detail: "Timed out while fetching models from this endpoint." };
+      break;
+    }
+    const perRequestTimeoutMs = Math.min(PROBE_TIMEOUT_MS, remainingMs);
     const attempt = yield* Effect.tryPromise({
       try: async (signal) => {
         const response = await fetcher(url, {
           method: "GET",
           headers,
-          signal: AbortSignal.any([signal, AbortSignal.timeout(PROBE_TIMEOUT_MS)]),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(perRequestTimeoutMs)]),
         });
-        const contentLength = Number(response.headers.get("content-length") ?? "0");
-        if (Number.isFinite(contentLength) && contentLength > MAX_PROBE_RESPONSE_BYTES) {
-          await response.body?.cancel();
-          return { ok: false, status: response.status, json: undefined };
-        }
-        const text = await response.text();
-        if (text.length > MAX_PROBE_RESPONSE_BYTES) {
-          return { ok: false, status: response.status, json: undefined };
+        const text = await readBoundedResponseText(response, MAX_PROBE_RESPONSE_BYTES);
+        if (text === null) {
+          return {
+            ok: false,
+            status: response.status,
+            json: undefined,
+            oversized: true,
+          };
         }
         const json = text.length > 0 ? Option.getOrUndefined(decodeUnknownJson(text)) : undefined;
-        return { ok: response.ok, status: response.status, json };
+        return { ok: response.ok, status: response.status, json, oversized: false };
       },
       catch: (cause) =>
         new CustomApiModelProbeError({
@@ -228,7 +277,14 @@ export const probeCustomApiModels = Effect.fn("CustomApiModelProbe.probe")(funct
       continue;
     }
 
-    const { ok, status, json } = attempt.success;
+    const { ok, status, json, oversized } = attempt.success;
+    if (oversized) {
+      lastFailure = {
+        status,
+        detail: "The endpoint response exceeded the 2 MB size limit.",
+      };
+      continue;
+    }
     if (ok) {
       const models = parseProbedModelsPayload(json);
       if (models.length > 0) {

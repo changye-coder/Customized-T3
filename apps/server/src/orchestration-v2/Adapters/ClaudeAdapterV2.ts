@@ -215,6 +215,7 @@ import {
   makeClaudeInstanceSettingsEnv,
   mergeClaudeProcessEnvironment,
   resolveClaudeHomePath,
+  writeClaudeTempSettingsFile,
 } from "../../provider/Drivers/ClaudeHome.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
@@ -1676,6 +1677,7 @@ export const layerQueryRunner: Layer.Layer<
   ClaudeAgentSdkQueryRunner,
   never,
   | ChildProcessSpawner.ChildProcessSpawner
+  | FileSystem.FileSystem
   | SecureRandom.SecureRandom
   | Path.Path
   | PortScanner.PortDiscovery
@@ -1683,6 +1685,7 @@ export const layerQueryRunner: Layer.Layer<
 > = Layer.effect(
   ClaudeAgentSdkQueryRunner,
   Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
     const random = yield* SecureRandom.SecureRandom;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const path = yield* Path.Path;
@@ -1808,8 +1811,19 @@ export const layerQueryRunner: Layer.Layer<
         endsOnFailedRequest = claudeHistoryEndsOnFailedRequest(history);
         resumeSessionAt = claudeResumeSessionAt(history) ?? resumeSessionAt;
       }
+      // Write settings containing `env` to a private temp file so credentials never enter SDK argv.
+      const tempSettings =
+        typeof sdkOptions.settings === "object" &&
+        sdkOptions.settings !== null &&
+        "env" in sdkOptions.settings
+          ? yield* writeClaudeTempSettingsFile(
+              sdkOptions.settings as Readonly<Record<string, unknown>>,
+            ).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem))
+          : undefined;
+      const cleanupTempSettings = tempSettings?.cleanup ?? Effect.void;
       const queryOptions = {
         ...sdkOptions,
+        ...(tempSettings === undefined ? {} : { settings: tempSettings.filePath }),
         ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),
         env: {
           ...(sdkOptions.env ?? hostEnvironment),
@@ -1900,8 +1914,12 @@ export const layerQueryRunner: Layer.Layer<
         spawnedProcess = child;
         // A spawn that fails emits only "error".
         const releaseAgent = portDiscovery.trackAgent();
-        child.once("exit", releaseAgent);
-        child.on("error", releaseAgent);
+        const onProcessEnd = () => {
+          releaseAgent();
+          if (tempSettings !== undefined) void runFork(cleanupTempSettings);
+        };
+        child.once("exit", onProcessEnd);
+        child.on("error", onProcessEnd);
         processExited = child.exitCode !== null || child.signalCode != null;
         processExit = new Promise<void>((resolve) => {
           if (processExited) resolve();
@@ -2009,7 +2027,7 @@ export const layerQueryRunner: Layer.Layer<
             ),
           ),
         ),
-      );
+      ).pipe(Effect.onError(() => cleanupTempSettings));
 
       return {
         messages: Stream.fromAsyncIterable(
@@ -2286,6 +2304,7 @@ export const layerQueryRunner: Layer.Layer<
         ).pipe(
           Effect.andThen(Queue.shutdown(promptQueue)),
           Effect.andThen(closeClaudeQuery(queryRuntime)),
+          Effect.ensuring(cleanupTempSettings),
           Effect.tap(() =>
             logProtocolEvent({
               direction: "outgoing",

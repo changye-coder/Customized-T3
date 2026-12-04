@@ -407,9 +407,14 @@ export function buildCustomApiProviderInstanceConfig(
       orderedModels.some((model) => model.slug === endpoint.fastModelSlug)
         ? endpoint.fastModelSlug
         : undefined) ?? primaryModel;
+    // Official api.anthropic.com uses x-api-key; third-party coding endpoints use Bearer auth.
+    const credentialEnvName =
+      URL.parse(trimmedBaseUrl)?.hostname === "api.anthropic.com"
+        ? "ANTHROPIC_API_KEY"
+        : "ANTHROPIC_AUTH_TOKEN";
     const environment: ProviderInstanceEnvironmentVariable[] = [
       { name: "ANTHROPIC_BASE_URL", value: trimmedBaseUrl, sensitive: false },
-      { name: "ANTHROPIC_AUTH_TOKEN", value: trimmedApiKey, sensitive: true },
+      { name: credentialEnvName, value: trimmedApiKey, sensitive: true },
       ...(primaryModel
         ? [
             { name: "ANTHROPIC_MODEL", value: primaryModel, sensitive: false },
