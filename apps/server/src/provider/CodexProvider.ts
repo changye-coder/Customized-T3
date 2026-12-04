@@ -161,6 +161,7 @@ const CODEX_PRESENTATION = {
 export interface CodexAppServerProviderSnapshot {
   readonly account: CodexSchema.V2GetAccountResponse;
   readonly endpoint?: string | undefined;
+  readonly configuredModel?: string | undefined;
   readonly nativeUsage?: boolean;
   readonly rateLimits?: CodexRateLimitsProbe;
   readonly version: string | undefined;
@@ -358,6 +359,33 @@ function parseCodexModelListResponse(
     ...(model.isDefault ? { isDefault: true } : {}),
     capabilities: mapCodexModelCapabilities(model),
   }));
+}
+
+export function resolveCodexModelsForEndpoint(input: {
+  readonly snapshotModels: ReadonlyArray<ServerProviderModel> | undefined;
+  readonly customModels: CodexSettings["customModels"];
+  readonly customEndpoint: string | undefined;
+  readonly configuredModel?: string | undefined;
+}): ReadonlyArray<ServerProviderModel> {
+  if (input.customEndpoint === undefined || input.customModels.length === 0) {
+    return applyPreferredCodexDefaultModel(
+      appendCustomCodexModels(input.snapshotModels ?? [], input.customModels),
+    );
+  }
+  const configuredCustomModels = appendCustomCodexModels([], input.customModels);
+  const preferredSlug = input.configuredModel?.trim();
+  const defaultSlug =
+    (preferredSlug && configuredCustomModels.some((model) => model.slug === preferredSlug)
+      ? preferredSlug
+      : undefined) ?? configuredCustomModels[0]?.slug;
+  return configuredCustomModels.map((model) => {
+    if (model.slug === defaultSlug) {
+      return model.isDefault ? model : { ...model, isDefault: true };
+    }
+    if (!model.isDefault) return model;
+    const { isDefault: _isDefault, ...rest } = model;
+    return rest;
+  });
 }
 
 export function applyPreferredCodexDefaultModel(
@@ -813,9 +841,14 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
   );
 
   const cyberAccess = Option.getOrUndefined(decodeCodexCyberAccessConfig(config));
+  const configuredModel =
+    typeof config?.model === "string" && config.model.trim().length > 0
+      ? config.model.trim()
+      : undefined;
   return {
     account: accountResponse,
     endpoint: config ? codexCustomEndpoint(config) : undefined,
+    ...(configuredModel ? { configuredModel } : {}),
     nativeUsage,
     ...(rateLimits ? { rateLimits } : {}),
     version,
@@ -1121,7 +1154,7 @@ const makePendingCodexProvider = Effect.fn("CodexProvider.makePendingCodexProvid
 const quotePath = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 
 function accountProbeStatus(
-  { account, rateLimits }: CodexAppServerProviderSnapshot,
+  { account, endpoint, rateLimits }: CodexAppServerProviderSnapshot,
   codexHome: string | undefined,
 ): {
   readonly status: Exclude<ServerProviderState, "disabled">;
@@ -1154,6 +1187,18 @@ function accountProbeStatus(
       message: codexHome
         ? `Codex CLI is not authenticated. Run \`codex login\` with CODEX_HOME set to ${quotePath(codexHome)} and try again.`
         : "Codex CLI is not authenticated. Run `codex login` and try again.",
+    };
+  }
+
+  if (endpoint) {
+    return {
+      status: "ready",
+      auth: {
+        status: "authenticated",
+        type: "customEndpoint",
+        label: "Custom API endpoint",
+        endpoint,
+      },
     };
   }
 
@@ -1299,13 +1344,20 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
             checkedAt,
           });
 
+  const hasCustomEndpointModels =
+    snapshot.endpoint !== undefined && codexSettings.customModels.length > 0;
+
   return buildServerProvider({
     presentation: CODEX_PRESENTATION,
     enabled: codexSettings.enabled,
     checkedAt,
     models: pipe(
-      appendCustomCodexModels(snapshot.models ?? [], codexSettings.customModels),
-      applyPreferredCodexDefaultModel,
+      resolveCodexModelsForEndpoint({
+        snapshotModels: snapshot.models,
+        customModels: codexSettings.customModels,
+        customEndpoint: snapshot.endpoint,
+        configuredModel: snapshot.configuredModel,
+      }),
       (models) => applyConfiguredCodexServiceTier(models, snapshot.serviceTier),
       (models) => applyConfiguredCodexCyberAccess(models, snapshot),
     ),
@@ -1326,13 +1378,16 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
     probe: {
       installed: true,
       version: snapshot.version ?? null,
-      status: snapshot.models === undefined ? "warning" : accountStatus.status,
+      status:
+        snapshot.models === undefined && !hasCustomEndpointModels
+          ? "warning"
+          : accountStatus.status,
       auth: snapshot.endpoint
         ? { ...accountStatus.auth, endpoint: snapshot.endpoint }
         : accountStatus.auth,
       ...(accountStatus.message
         ? { message: accountStatus.message }
-        : snapshot.models === undefined
+        : snapshot.models === undefined && !hasCustomEndpointModels
           ? { message: "Codex did not return its model catalog in time." }
           : {}),
       ...(managedAuth ? {} : { usageLimits }),
