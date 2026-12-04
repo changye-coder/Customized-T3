@@ -6,12 +6,14 @@ import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
 
 import * as Electron from "electron";
+import { msg } from "gt-i18n";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
+import { m, onLocaleChange } from "../i18n/messages.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 
@@ -37,6 +39,7 @@ export const make = Effect.gen(function* () {
   const runPromise = Effect.runPromiseWith(context);
   const configureMutex = yield* Semaphore.make(1);
   let tray: Electron.Tray | null = null;
+  let unsubscribeLocaleChange: (() => void) | null = null;
 
   const activate = () => {
     void runPromise(
@@ -46,7 +49,34 @@ export const make = Effect.gen(function* () {
     );
   };
 
+  const buildContextMenu = () =>
+    Electron.Menu.buildFromTemplate([
+      {
+        label: m(msg`Open ${{ appName: environment.displayName }}`),
+        click: activate,
+      },
+      { type: "separator" },
+      {
+        label: m(msg`Quit ${{ appName: environment.displayName }}`),
+        click: () => {
+          void runPromise(electronApp.quit);
+        },
+      },
+    ]);
+
+  const refreshContextMenu = () => {
+    if (tray === null) return;
+    try {
+      tray.setContextMenu(buildContextMenu());
+    } catch (cause) {
+      void runPromise(logWarning("failed to refresh the system tray menu", { cause }));
+    }
+  };
+
   const destroyTray = Effect.sync(() => {
+    const previousUnsubscribe = unsubscribeLocaleChange;
+    unsubscribeLocaleChange = null;
+    previousUnsubscribe?.();
     const previous = tray;
     tray = null;
     previous?.destroy();
@@ -77,19 +107,9 @@ export const make = Effect.gen(function* () {
     }
     tray = created;
     tray.setToolTip(environment.displayName);
-    tray.setContextMenu(
-      Electron.Menu.buildFromTemplate([
-        { label: `Open ${environment.displayName}`, click: activate },
-        { type: "separator" },
-        {
-          label: `Quit ${environment.displayName}`,
-          click: () => {
-            void runPromise(electronApp.quit);
-          },
-        },
-      ]),
-    );
+    tray.setContextMenu(buildContextMenu());
     tray.on("click", activate);
+    unsubscribeLocaleChange = onLocaleChange(refreshContextMenu);
     yield* Ref.set(state.closeToTray, true);
   }).pipe(
     Effect.catchCause((cause) =>

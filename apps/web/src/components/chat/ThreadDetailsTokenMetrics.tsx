@@ -261,9 +261,9 @@ export function useThreadTokenMetrics(
   return useSyncExternalStore(subscribe, getSnapshot, NULL_SNAPSHOT);
 }
 
-function formatSeconds(ms: number): string {
+function formatSecondsNumber(ms: number): string {
   const sec = ms / 1_000;
-  return sec >= 10 ? `${sec.toFixed(1)}s` : `${sec.toFixed(2)}s`;
+  return sec >= 10 ? sec.toFixed(1) : sec.toFixed(2);
 }
 
 function ThroughputSparkline({ samples }: { readonly samples: ReadonlyArray<number> }) {
@@ -396,14 +396,14 @@ export function ThreadDetailsTokenMetricsRows({
                 ) : null}
                 {metrics.ttftMs !== null ? (
                   <span className="text-muted-foreground">
-                    {gt`TTFT: ${{ duration: formatSeconds(metrics.ttftMs) }}`}
+                    {gt`TTFT: ${{ duration: gt`${{ seconds: formatSecondsNumber(metrics.ttftMs) }}s` }}`}
                   </span>
                 ) : null}
                 {metrics.totalOutputTokens !== null && metrics.activeGenerationMs > 0 ? (
                   <span className="text-muted-foreground">
                     {gt`${{
                       tokens: `${metrics.totalOutputIsExact ? "" : "~"}${metrics.totalOutputTokens.toLocaleString(locale)}`,
-                    }} output tokens · ${{ duration: formatSeconds(metrics.activeGenerationMs) }} active`}
+                    }} output tokens · ${{ duration: gt`${{ seconds: formatSecondsNumber(metrics.activeGenerationMs) }}s` }} active`}
                   </span>
                 ) : null}
               </>
