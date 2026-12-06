@@ -1,43 +1,59 @@
-<svg width="128" height="128" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="night" x1="12" y1="6" x2="116" y2="124" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#07152F"/>
-      <stop offset="0.5" stop-color="#151443"/>
-      <stop offset="1" stop-color="#32155B"/>
-    </linearGradient>
-    <radialGradient id="skyGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(90 28) rotate(137) scale(78 70)">
-      <stop stop-color="#5165D8" stop-opacity="0.4"/>
-      <stop offset="0.5" stop-color="#283075" stop-opacity="0.16"/>
-      <stop offset="1" stop-color="#111635" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="horizonGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(42 127) rotate(-70) scale(68 96)">
-      <stop stop-color="#6646B6" stop-opacity="0.34"/>
-      <stop offset="1" stop-color="#352066" stop-opacity="0"/>
-    </radialGradient>
-    <clipPath id="frame">
-      <rect width="128" height="128" rx="10"/>
-    </clipPath>
-  </defs>
-
-  <g clip-path="url(#frame)">
-    <rect width="128" height="128" fill="url(#night)"/>
-    <rect width="128" height="128" fill="url(#skyGlow)"/>
-    <rect width="128" height="128" fill="url(#horizonGlow)"/>
-
-
-    <!-- A few tiny stars kept to the perimeter so the wordmark stays clear. -->
-    <g fill="#E4EAFF">
-      <circle cx="17" cy="18" r="0.55" fill-opacity="0.82"/>
-      <circle cx="54" cy="14" r="0.4" fill-opacity="0.65"/>
-      <circle cx="116" cy="42" r="0.45" fill-opacity="0.72"/>
-      <circle cx="10" cy="70" r="0.35" fill-opacity="0.56"/>
-      <circle cx="117" cy="88" r="0.4" fill-opacity="0.6"/>
-    </g>
-    <path d="M31 22V24.8M29.6 23.4H32.4" stroke="#EEF2FF" stroke-width="0.5" stroke-linecap="round" opacity="0.72"/>
-    <path d="M111 58V60M110 59H112" stroke="#CBD8FF" stroke-width="0.45" stroke-linecap="round" opacity="0.58"/>
-
-    <!-- Broad horizon remains below the T3 baseline (y=94). -->
-    <path d="M-12 119C14 99 39 99 63 110C87 121 110 116 140 96V140H-12V119Z" fill="#20184E" fill-opacity="0.42"/>
-    <path d="M-12 129C15 111 42 112 66 122C91 132 114 124 140 107V140H-12V129Z" fill="#6946B8" fill-opacity="0.22"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#1A1426"/>
+    <stop offset="1" stop-color="#0D0A14"/>
+  </linearGradient>
+  <clipPath id="outer"><rect width="128" height="128"/></clipPath>
+  <clipPath id="haz"><rect x="20" y="106" width="44" height="5"/></clipPath>
+</defs>
+<g clip-path="url(#outer)">
+  <rect width="128" height="128" fill="url(#bg)"/>
+  <g fill="#D8B4FE" fill-opacity="0.18">
+    <circle cx="24" cy="24" r="1.15"/>
+    <circle cx="40" cy="24" r="1.15"/>
+    <circle cx="56" cy="24" r="1.15"/>
+    <circle cx="72" cy="24" r="1.15"/>
+    <circle cx="88" cy="24" r="1.15"/>
+    <circle cx="104" cy="24" r="1.15"/>
+    <circle cx="24" cy="40" r="1.15"/>
+    <circle cx="40" cy="40" r="1.15"/>
+    <circle cx="56" cy="40" r="1.15"/>
+    <circle cx="72" cy="40" r="1.15"/>
+    <circle cx="88" cy="40" r="1.15"/>
+    <circle cx="104" cy="40" r="1.15"/>
+    <circle cx="24" cy="56" r="1.15"/>
+    <circle cx="40" cy="56" r="1.15"/>
+    <circle cx="56" cy="56" r="1.15"/>
+    <circle cx="72" cy="56" r="1.15"/>
+    <circle cx="88" cy="56" r="1.15"/>
+    <circle cx="104" cy="56" r="1.15"/>
+    <circle cx="24" cy="72" r="1.15"/>
+    <circle cx="40" cy="72" r="1.15"/>
+    <circle cx="56" cy="72" r="1.15"/>
+    <circle cx="72" cy="72" r="1.15"/>
+    <circle cx="88" cy="72" r="1.15"/>
+    <circle cx="104" cy="72" r="1.15"/>
+    <circle cx="24" cy="88" r="1.15"/>
+    <circle cx="40" cy="88" r="1.15"/>
+    <circle cx="56" cy="88" r="1.15"/>
+    <circle cx="72" cy="88" r="1.15"/>
+    <circle cx="88" cy="88" r="1.15"/>
+    <circle cx="104" cy="88" r="1.15"/>
+    <circle cx="24" cy="104" r="1.15"/>
+    <circle cx="40" cy="104" r="1.15"/>
+    <circle cx="56" cy="104" r="1.15"/>
+    <circle cx="72" cy="104" r="1.15"/>
+    <circle cx="88" cy="104" r="1.15"/>
+    <circle cx="104" cy="104" r="1.15"/>
   </g>
+  <path d="M12 8H105L120 23V116L116 120H23L8 105V12L12 8Z" stroke="#392A54" stroke-width="1.5"/>
+  <path d="M107 8H120V21L107 8Z" fill="#C084FC"/>
+  <path d="M16 18H24M20 14V22" stroke="#C084FC" stroke-width="1.6"/>
+  <path d="M31 21L35 15M37 21L41 15" stroke="#614D85" stroke-width="1.8" stroke-linecap="square"/>
+  <rect x="20" y="106" width="44" height="5" fill="#0D0A14"/>
+  <g clip-path="url(#haz)"><path d="M20 106H25L20 111H15ZM30 106H35L30 111H25ZM40 106H45L40 111H35ZM50 106H55L50 111H45ZM60 106H65L60 111H55Z" fill="#C084FC"/></g>
+  <rect x="72" y="107.5" width="18" height="2" fill="#423261"/>
+  <rect x="94" y="107.5" width="14" height="2" fill="#C084FC"/>
+</g>
 </svg>

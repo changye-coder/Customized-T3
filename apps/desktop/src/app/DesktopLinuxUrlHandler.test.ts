@@ -214,6 +214,12 @@ describe("DesktopLinuxUrlHandler", () => {
       to: "T3-Code-Nightly-arm64.AppImage",
       restored: true,
     },
+    { from: "T3-Code-0.1.8-x86_64.AppImage", to: "J3-Code-x86_64.AppImage", restored: true },
+    {
+      from: "T3-Code-0.1.9-nightly.20261110.4449-arm64.AppImage",
+      to: "J3-Code-Nightly-arm64.AppImage",
+      restored: true,
+    },
     { from: "T3-Code-0.1.8-x86_64.AppImage", to: "T3-Code-0.1.9-x86_64.AppImage", restored: false },
     { from: "t3code.AppImage", to: "T3-Code-x86_64.AppImage", restored: false },
     { from: "T3-Code-x86_64.AppImage", to: "T3-Code-x86_64.AppImage", restored: false },

@@ -205,6 +205,15 @@ vi.mock("./settings/useAvailableSettingsSearchItems", () => ({
   useAvailableSettingsSearchItems: () => [],
 }));
 
+it("offers J3 Code in the theme picker and hides T3 Chat", async () => {
+  setup();
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette({ query: "change theme" }));
+  await page.getByRole("option", { name: /Change theme/ }).click();
+  await expect.element(page.getByRole("option", { name: /J3 Code/ })).toBeVisible();
+  await expect.element(page.getByRole("option", { name: /T3 Chat/ })).not.toBeInTheDocument();
+});
+
 it("browses and updates the project on the thread's remote machine", async () => {
   setup();
   scopes.hasRemote = true;

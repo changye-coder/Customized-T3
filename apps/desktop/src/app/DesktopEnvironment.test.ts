@@ -70,6 +70,8 @@ describe("DesktopEnvironment", () => {
 
       assert.equal(development.stateDir, "/Users/alice/.t3/dev");
       assert.equal(production.stateDir, "/Users/alice/.t3/userdata");
+      assert.equal(development.branding.displayName, "J3 Code (Dev)");
+      assert.equal(production.branding.displayName, "J3 Code (Beta)");
     }),
   );
 });
