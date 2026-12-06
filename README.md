@@ -1,14 +1,14 @@
 <p align="center">
   <a href="https://github.com/changye-coder/Customized-T3/releases">
-    <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="Customized-T3 logo" />
+    <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="J3 Code logo" />
   </a>
 </p>
 
-<h1 align="center">Customized-T3 (Unofficial Fork)</h1>
+<h1 align="center">J3 Code (Customized-T3)</h1>
 
 <p align="center">
   基于开源项目 <a href="https://github.com/pingdotgg/t3code">pingdotgg/t3code</a> 的<strong>非官方自用/协作定制版</strong>（与 T3 Tools, Inc. 无关联或背书关系）。<br />
-  隐私遥测默认彻底关闭 · Antigravity 历史导入 / 额度回归 / Build-Plan · 托盘后台运行 &amp; Ctrl+Tab 切换 · Tailscale / 局域网免 HTTPS 互联 · 干净直连版 Android APK
+  J3 Code 独立品牌与工业图标 · 隐私遥测默认彻底关闭 · Antigravity 历史导入 / 额度回归 / Build-Plan · 托盘后台运行 &amp; Ctrl+Tab 切换 · Tailscale / 局域网免 HTTPS 互联 · 干净直连版 Android APK
 </p>
 
 <p align="center">
@@ -26,6 +26,7 @@
 
 ## 本定制版主要改动（基于上游 `0.1.13` + `2026-12-03 main` 同步与精选 PR）
 
+- **J3 Code 独立品牌与三渠道工业图标体系**：Web / Desktop / Mobile 全端重塑为 **J3 Code** 品牌，配套 Prod（纯黑协议黄）/ Dev（深海蓝图网格）/ Nightly（量子紫标定点阵）三套工业风格图标与 Nightly 工业点阵侧边栏顶栏；工作树默认分支前缀改为 `j3`，桌面安装包元数据切换为 `J3 Code` / `J3-Code-*` 并兼容旧版 `T3 Code` 升级覆盖，同时完整保留 `~/.t3/userdata`、`appId` 与 `t3code://` 协议以保障数据与上游低冲突兼容。
 - **隐私加固（默认彻底禁发）**：桌面端、服务端与移动端所有产品遥测、连接追踪、崩溃上报与设备分析标识均改为**默认关闭**（`T3CODE_TELEMETRY_ENABLED=false`），未显式开启时绝不向外部上报，也不在磁盘生成匿名追踪 ID。
 - **Antigravity 增强与历史会话导入**：
   - **IDE / CLI 历史会话导入**：自动发现本地 Antigravity IDE / 2.0 App 与 CLI 历史会话（IDE/CLI 独立上限互不挤占、多实例状态严格隔离），通过 SQLite 只读备份与完整性校验克隆原生会话状态以直接续聊（不可用时自动降级为纯历史只读），默认按原工作区及 `trackedFolders` 自动匹配/创建项目，并支持欢迎页按 Agent 来源筛选与多入口导入；
@@ -39,7 +40,7 @@
 - **Windows / 中文与局域网互联增强**：
   - **Tailscale 免 HTTPS（`*.ts.net` MagicDNS HTTP）+ 私网局域网 IP（`10.x` / `172.16-31.x` / `192.168.x`）纯 HTTP 互联**（融合 `#48213` + `#29709`，加密通道优先且不降级）；
   - 大 GBK 文本与 CSV 首屏预览正确保留中文不乱码（`#48133`、`#48146`），修复 Windows 终端粘贴 CRLF 多空行问题（`#48112`），全量同步 GT v12 中文翻译目录。
-- **干净直连版 Android APK**：独立包名 `com.t3tools.t3code.custom`（应用名 **T3 Code Clean**，可与官方版共存），原生层彻底剔除 `expo-observe`，移除 Axiom / Expo OTA / Relay 端点，使用自定义私有正式密钥签名，支持 Tailscale / 局域网扫码直连电脑端。
+- **干净直连版 Android APK**：独立包名 `com.t3tools.t3code.custom`（应用名 **J3 Code Clean**，可与官方版共存），原生层彻底剔除 `expo-observe`，移除 Axiom / Expo OTA / Relay 端点，使用自定义私有正式密钥签名，支持 Tailscale / 局域网扫码直连电脑端。
 
 ## 下载与安装（本仓库定制版）
 
