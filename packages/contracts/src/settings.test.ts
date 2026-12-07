@@ -382,6 +382,12 @@ describe("provider enabled defaults", () => {
 });
 
 describe("ServerSettings worktree defaults", () => {
+  it("defaults the branch prefix to j3 and preserves explicit prefixes", () => {
+    expect(decodeServerSettings({}).branchNamePrefix).toBe("j3");
+    expect(decodeServerSettings({ branchNamePrefix: "t3" }).branchNamePrefix).toBe("t3");
+    expect(decodeServerSettings({ branchNamePrefix: "" }).branchNamePrefix).toBe("");
+  });
+
   it("defaults the thread env mode to inherit and keeps stored values", () => {
     expect(decodeServerSettings({}).defaultThreadEnvMode).toBeNull();
     expect(decodeServerSettings({ defaultThreadEnvMode: "worktree" }).defaultThreadEnvMode).toBe(

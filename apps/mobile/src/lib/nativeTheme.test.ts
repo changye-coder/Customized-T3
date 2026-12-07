@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { getMobileThemeVariables, MOBILE_THEME_OPTIONS } from "./mobileTheme";
+import {
+  DEFAULT_MOBILE_THEME_ID,
+  getMobileThemeVariables,
+  MOBILE_THEME_IDS,
+  MOBILE_THEME_OPTIONS,
+  resolveMobileThemeIds,
+} from "./mobileTheme";
 import { createNativeThemeColors } from "./nativeTheme";
 
 function luminance(hex: string) {
@@ -15,19 +21,26 @@ function contrast(a: string, b: string) {
   return (values[0]! + 0.05) / (values[1]! + 0.05);
 }
 
-const cases = MOBILE_THEME_OPTIONS.flatMap((theme) => {
-  if (theme.id === "material-you") return [];
-  const themeId = theme.id;
+const cases = MOBILE_THEME_IDS.flatMap((themeId) => {
+  if (themeId === "material-you") return [];
   return (["light", "dark"] as const).map((appearance) => ({
-    label: theme.label,
     themeId,
     appearance,
   }));
 });
 
+it("offers J3 Code and still resolves a saved T3 Chat theme", () => {
+  expect(MOBILE_THEME_OPTIONS).toContainEqual({ id: DEFAULT_MOBILE_THEME_ID, label: "J3 Code" });
+  expect(MOBILE_THEME_OPTIONS.some((theme) => theme.id === "t3-chat")).toBe(false);
+  expect(resolveMobileThemeIds({ themeId: "t3-chat" })).toEqual({
+    light: "t3-chat",
+    dark: "t3-chat",
+  });
+});
+
 describe("native theme colors", () => {
   it.each(cases)(
-    "$label $appearance keeps native labels legible on every container",
+    "$themeId $appearance keeps native labels legible on every container",
     ({ themeId, appearance }) => {
       const colors = createNativeThemeColors(getMobileThemeVariables(themeId, appearance));
       for (const surface of [
