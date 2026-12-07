@@ -47,7 +47,7 @@ jobs:
       EXPO_NO_GIT_STATUS: "1"
       EXPO_NO_TELEMETRY: "1"
       CI: "1"
-      NODE_OPTIONS: --max-old-space-size=6144
+      NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -81,7 +81,7 @@ jobs:
       - name: Configure Gradle cache & memory
         run: |
           mkdir -p "$HOME/.gradle"
-          printf 'org.gradle.caching=true\norg.gradle.parallel=true\norg.gradle.vfs.watch=false\norg.gradle.daemon=false\norg.gradle.jvmargs=-Xmx6144m -XX:MaxMetaspaceSize=1024m\n' > "$HOME/.gradle/gradle.properties"
+          printf 'org.gradle.caching=true\norg.gradle.vfs.watch=false\norg.gradle.daemon=false\norg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m\n' > "$HOME/.gradle/gradle.properties"
 
       - name: Exclude expo-observe from Android autolinking (direct-only build)
         working-directory: apps/mobile
@@ -117,6 +117,8 @@ jobs:
             KEY_ALIAS="${ANDROID_KEY_ALIAS:-t3code-clean}"
             KEY_PASS="${ANDROID_KEY_PASSWORD:-$KS_PASS}"
             echo "Using persistent private keystore from GitHub Secrets (alias: $KEY_ALIAS)."
+            keytool -list -keystore "$KEYSTORE_PATH" -storepass "$KS_PASS" -alias "$KEY_ALIAS" >/dev/null
+            echo "Verified persistent keystore is readable by Java 17 keytool."
           else
             KS_PASS="$(openssl rand -hex 24)"
             KEY_ALIAS="t3code-clean"
