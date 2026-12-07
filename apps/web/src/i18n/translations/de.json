@@ -8430,6 +8430,7 @@
   ],
   "536d19946cd9f550": "Die aktuellen Titel passen bereits zu diesen Threads.",
   "086b6cef06dbbd41": "Diese Titel passen bereits zu ihren Threads.",
+  "feb5987e3b4d33e9": "Drives",
   "f49a87f1d9610d58": "Läuft, wenn ein Worktree-Thread startet und wenn sein Ordner wiederhergestellt wird",
   "98afc858aabb8604": "Läuft, wenn der Worktree eines Threads entfernt wird",
   "7e8476e7306acabe": "Darf dieses Projekt seine Worktree-Befehle ausführen?",
@@ -13071,7 +13072,7 @@
   ],
   "7f07dbeb56cf7789": ["Projekte konnten nicht erneut geprüft werden. ", ["error"]],
   "37594e7aadec2c39": "Smartphone",
-  "a561dea696a57dbd": "J3-Code-App für iPhone und Android",
+  "4bf02d79f64e3db7": "J3 Code app for iPhone and Android",
   "d555ef79e7e50037": "T3 Connect prüfen",
   "13cf23e550bff7c3": "T3 Connect ist aktiv, aber die App kann diesen Computer nicht erreichen.",
   "2a87380f9cfca8b4": "Angemeldet. Gib diesen Computer frei, damit die App ihn erreichen kann.",
@@ -13127,7 +13128,7 @@
       }
     ]
   ],
-  "edf393ff951b533a": "Willkommen bei J3 Code",
+  "1874437998f6ddd6": "Welcome to J3 Code",
   "85e54785ad23f0a9": [
     {
       "t": "span",
@@ -13141,13 +13142,13 @@
   ],
   "216ab7514aea1d61": "Ohne Agenten starten",
   "501ce2d99da8bfd1": "Richte einen Agenten ein, um zu starten.",
-  "b089e0792d542bed": [
-    "J3 Code erfasst pseudonyme Produktnutzungsdaten, um die App zu verbessern. Wie du widersprichst, steht in der",
+  "5471898797fb782d": [
+    "J3 Code disables product telemetry and crash reporting by default. See the",
     " ",
     {
       "t": "a",
       "i": 1,
-      "c": "Datenschutzerklärung"
+      "c": "privacy policy"
     },
     "."
   ],
@@ -13175,13 +13176,13 @@
   "5986bb07a752ea3e": "Import conversations from Antigravity IDE and CLI into J3 projects.",
   "fef0920fd8ea7842": "Import Antigravity",
   "53d6f3510e1d2505": "Bring deine Projekte mit",
-  "01c6bbc1f4d6794d": [
-    "J3 Code kann deinen ",
+  "cc1271167fd4eadf": [
+    "J3 Code can read your ",
     {
       "i": 1,
       "v": "v"
     },
-    " Sitzungsverlauf lesen, um die Ordner zu finden, in denen du gearbeitet hast, und ihre Git-Remotes."
+    " session history to find the folders you worked in, and their git remotes."
   ],
   "f38cfff76578bff1": "Meine Projekte finden",
   "1c90379ba4454864": "Auch meine Nutzungsstatistiken dieser Agents anzeigen, wofür ihre Anmeldung gelesen werden kann, um Limits abzufragen",
@@ -13201,7 +13202,7 @@
     },
     "-Verlauf"
   ],
-  "0070a15f6b693068": "J3 Code auf dem Smartphone nutzen",
+  "7fd62806316fb813": "Use J3 Code on your phone",
   "37c66042ce1906da": "Scanne mit deinem Smartphone, um die App zu holen.",
   "1b4364ef89b07f35": "T3 Connect konnte nicht geprüft werden.",
   "7b10d40dd15938e5": "Dein Smartphone kann diesen Computer erreichen. Melde dich in der App mit demselben Konto an.",
@@ -15528,6 +15529,9 @@
   "f127c8501fcc93c3": "z. B. Arbeit",
   "92dc35c84197a455": "Akzentfarbe",
   "a32bedfa7112003e": "Optionale Markierung, die in der Auswahl angezeigt wird.",
+  "b647f53a6b1b9128": "Icon",
+  "614d76873eaf15ff": "Optional custom image. On Windows, .exe icons are extracted automatically when unset.",
+  "84b24c12b94823b9": "Optional custom image shown in the picker and sidebar.",
   "a48b34d1adb829b6": "Wird hinzugefügt...",
   "90678cefd1e1704a": "Weiter zur Anmeldung",
   "8e7ed4a9fd24edb6": "Instanz hinzufügen",
@@ -17980,6 +17984,11 @@
   "87a02e918f260b79": "Der Anbieter-Link konnte nicht geöffnet werden.",
   "1dc7d71048455fa8": "Das Anmeldeterminal konnte nicht geladen werden. Brich ab und versuche die Anmeldung erneut.",
   "1ee0928d28ec4af2": "Anmeldeterminal des Anbieters",
+  "e74cad421833a89a": "Could not read image.",
+  "3535acf4ae71b340": "Could not set custom icon",
+  "918a19298ead847a": "Change icon",
+  "e674750982254ebe": "Upload icon",
+  "6d49999f19231b80": "Zurücksetzen",
   "c47139011d99f0e2": "Wird aktualisiert",
   "3cc17a9a8be985ae": [["version"], " installieren"],
   "a4678daede86a9b0": "Neu installieren",
@@ -19150,9 +19159,9 @@
   ],
   "f21837892a7c1322": "Sieh deine Agenten, importiere Projekte und richte dein Smartphone ein.",
   "4caaafb5bd6e5556": "Rechtliches",
-  "3f03f3e80b3c8c28": "Wie wir mit deinen Daten umgehen, einschließlich der pseudonymen Produktnutzungsdaten, die J3 Code erfasst.",
+  "15320bf1aeb449da": "How we handle your data. J3 Code disables product telemetry by default.",
   "839480a750be0623": ["Wie wir mit deinen Daten umgehen. ", ["telemetryOff"]],
-  "54519fa37a8ba2b2": "Hinweise zu Abhängigkeiten, Assets und optionalen Tools, die J3 Code verwendet.",
+  "f7fe884827cc597b": "Notices for dependencies, assets, and optional tools used by J3 Code.",
   "e39a57514be028e9": "Review",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
@@ -19643,7 +19652,6 @@
   "d2bbafbd1f0b3c3f": "Anpassen",
   "d09966287c279086": "Thread-Zeilen der Seitenleiste",
   "7d30d1a52baa9b9e": "Wähle, was jede Thread-Zeile zeigt und wo.",
-  "6d49999f19231b80": "Zurücksetzen",
   "5a0b65cefe9ba43f": "Anordnung · Elemente zum Verschieben ziehen",
   "7a867ef413c4517b": "Abstand",
   "0f7bd4a3bc5eb8e5": "Der Status eines Threads, etwa „Arbeitet“ oder „Fertig“, erscheint anstelle der Zeit. Ist die Zeit ausgeblendet, bleibt der Status am Ende der oberen Zeile.",

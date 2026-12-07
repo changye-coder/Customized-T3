@@ -13,6 +13,7 @@ import {
 } from "@t3tools/contracts";
 import type { AcpRegistryDistributionPreference } from "../settings.ts";
 import type { AcpRegistrySettings } from "../settings.ts";
+import { retryWindowsRenameLock } from "@t3tools/shared/atomicWrite";
 import { cliArchiveTarCommand } from "@t3tools/shared/cliRelease";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
@@ -32,6 +33,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
+import { makeWindowsExeIconExtractor } from "./windowsExeIcon.ts";
 import * as PlatformError from "effect/PlatformError";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
@@ -522,6 +524,7 @@ export type AcpRegistryInspection =
       readonly distribution: AcpRegistryDistributionKind | "local";
       readonly launchIdentity?: string;
       readonly documentationUrl?: string;
+      readonly iconUrl?: string;
     };
 
 export class AcpRegistryCatalog extends Context.Service<
@@ -709,8 +712,15 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const { settings: hostSettings } = yield* ProviderHost.ProviderHost;
   const platform = yield* HostProcess.Platform;
+  const retryWindowsRename = retryWindowsRenameLock(platform);
   const architecture = yield* HostProcess.Architecture;
   const hostEnvironment = yield* HostProcess.Environment;
+  const extractWindowsExeIcon = makeWindowsExeIconExtractor({
+    platform,
+    hostEnvironment,
+    fileSystem,
+    spawner,
+  });
   const executableResolver = yield* SpawnExecutableResolution;
   const resolveExecutable = Effect.fn("AcpRegistryCatalog.resolveExecutable")(function* (
     command: string,
@@ -786,7 +796,9 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
       if (yield* fileSystem.exists(runtimeTempDir)) {
         yield* fileSystem.makeTempDirectory({ directory: parent, prefix }).pipe(
           Effect.flatMap((retired) =>
-            fileSystem.rename(runtimeTempDir, path.join(retired, "runtime")),
+            fileSystem
+              .rename(runtimeTempDir, path.join(retired, "runtime"))
+              .pipe(retryWindowsRename),
           ),
           Effect.catch(() => fileSystem.remove(runtimeTempDir, { recursive: true, force: true })),
         );
@@ -950,7 +962,9 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
           .makeDirectory(registryDirectory, { recursive: true })
           .pipe(
             Effect.andThen(fileSystem.writeFileString(temporaryPath, text)),
-            Effect.andThen(fileSystem.rename(temporaryPath, registryCachePath)),
+            Effect.andThen(
+              fileSystem.rename(temporaryPath, registryCachePath).pipe(retryWindowsRename),
+            ),
             Effect.ensuring(fileSystem.remove(temporaryPath, { force: true }).pipe(Effect.ignore)),
           );
       }),
@@ -1355,8 +1369,8 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
       yield* fileSystem.makeDirectory(packageReceiptsDirectory, { recursive: true });
       yield* fileSystem.remove(temporaryPath, { force: true });
       yield* fileSystem.writeFileString(temporaryPath, `${encodePackageInstallReceipt(receipt)}\n`);
-      yield* fileSystem.remove(receiptPath, { force: true });
-      yield* fileSystem.rename(temporaryPath, receiptPath);
+      yield* fileSystem.remove(receiptPath, { force: true }).pipe(retryWindowsRename);
+      yield* fileSystem.rename(temporaryPath, receiptPath).pipe(retryWindowsRename);
     },
     Effect.mapError((cause) =>
       isAcpRegistryError(cause)
@@ -1870,7 +1884,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
       if (kind === "raw") {
         const targetPath = path.join(extractionRoot, ...commandSegments);
         yield* fileSystem.makeDirectory(path.dirname(targetPath), { recursive: true });
-        yield* fileSystem.rename(archivePath, targetPath);
+        yield* fileSystem.rename(archivePath, targetPath).pipe(retryWindowsRename);
       } else {
         const tarCommand =
           platformTarget === "windows-aarch64" &&
@@ -1913,8 +1927,10 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
         });
       }
       yield* assertExecutableInRoot(extractionRoot, stagedExecutable, { makeExecutable: true });
-      yield* fileSystem.remove(installRoot, { recursive: true, force: true });
-      yield* fileSystem.rename(extractionRoot, installRoot);
+      yield* fileSystem
+        .remove(installRoot, { recursive: true, force: true })
+        .pipe(retryWindowsRename);
+      yield* fileSystem.rename(extractionRoot, installRoot).pipe(retryWindowsRename);
       return yield* assertExecutableInRoot(installRoot, executablePath);
     }).pipe(
       Effect.scoped,
@@ -2061,13 +2077,21 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
         if (!command) return { status: "unconfigured" } as const;
         const executable = yield* resolveExecutable(command, environment ?? hostEnvironment);
         if (executable !== undefined) yield* validateLocalExecutable(executable);
-        return executable === undefined
-          ? ({
-              status: "missing_runner",
-              version: null,
-              distribution: "local",
-            } as const)
-          : ({ status: "ready", agentId: command, version: null, distribution: "local" } as const);
+        if (executable === undefined) {
+          return {
+            status: "missing_runner",
+            version: null,
+            distribution: "local",
+          } as const;
+        }
+        const iconUrl = yield* extractWindowsExeIcon(executable);
+        return {
+          status: "ready",
+          agentId: command,
+          version: null,
+          distribution: "local",
+          ...(iconUrl ? { iconUrl } : {}),
+        } as const;
       }
       const agentId = settings.agentId.trim();
       if (agentId.length === 0) return { status: "unconfigured" } as const;

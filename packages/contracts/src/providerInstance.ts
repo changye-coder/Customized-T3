@@ -8,6 +8,28 @@ const PROVIDER_SLUG_MAX_CHARS = 64;
 const PROVIDER_SLUG_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
 const ENVIRONMENT_VARIABLE_NAME_MAX_CHARS = 128;
 const ENVIRONMENT_VARIABLE_NAME_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+export const PROVIDER_CUSTOM_ICON_MAX_CHARS = 32_768;
+const PROVIDER_CUSTOM_ICON_DATA_URL_PATTERN =
+  /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+/** 校验用户上传或服务端提取的位图图标 data URL，屏蔽 SVG/外链等不安全输入。 */
+export function resolveCustomProviderIconDataUrl(icon: string | null | undefined): string | null {
+  if (!icon) return null;
+  const trimmed = icon.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > PROVIDER_CUSTOM_ICON_MAX_CHARS ||
+    !PROVIDER_CUSTOM_ICON_DATA_URL_PATTERN.test(trimmed)
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
+export const ProviderCustomIconDataUrl = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(PROVIDER_CUSTOM_ICON_MAX_CHARS),
+  Schema.isPattern(PROVIDER_CUSTOM_ICON_DATA_URL_PATTERN),
+);
 
 const slugSchema = TrimmedNonEmptyString.check(
   Schema.isMaxLength(PROVIDER_SLUG_MAX_CHARS),
@@ -80,6 +102,7 @@ export const ProviderInstanceConfig = Schema.Struct({
   driver: ProviderDriverKind,
   displayName: Schema.optional(TrimmedNonEmptyString),
   accentColor: Schema.optional(TrimmedNonEmptyString),
+  customIconUrl: Schema.optional(ProviderCustomIconDataUrl),
   environment: Schema.optionalKey(ProviderInstanceEnvironment),
   enabled: Schema.optionalKey(Schema.Boolean),
   usageAccess: Schema.optionalKey(ProviderUsageAccess),

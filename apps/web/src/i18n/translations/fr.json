@@ -8418,6 +8418,7 @@
   ],
   "536d19946cd9f550": "Les titres actuels conviennent déjà à ces fils.",
   "086b6cef06dbbd41": "Ces titres conviennent déjà à leurs fils.",
+  "feb5987e3b4d33e9": "Drives",
   "f49a87f1d9610d58": "S’exécute au démarrage d’un fil dans un worktree et à la restauration de son dossier",
   "98afc858aabb8604": "S’exécute à la suppression du worktree d’un fil",
   "7e8476e7306acabe": "Autoriser ce projet à exécuter ses commandes de worktree ?",
@@ -13013,7 +13014,7 @@
   ],
   "7f07dbeb56cf7789": ["Impossible de vérifier à nouveau les projets. ", ["error"]],
   "37594e7aadec2c39": "Téléphone",
-  "a561dea696a57dbd": "App J3 Code pour iPhone et Android",
+  "4bf02d79f64e3db7": "J3 Code app for iPhone and Android",
   "d555ef79e7e50037": "Vérifier T3 Connect",
   "13cf23e550bff7c3": "T3 Connect est activé, mais l’app ne parvient pas à joindre cet ordinateur.",
   "2a87380f9cfca8b4": "Connecté. Partagez cet ordinateur pour que l’app puisse le joindre.",
@@ -13063,7 +13064,7 @@
       }
     ]
   ],
-  "edf393ff951b533a": "Bienvenue dans J3 Code",
+  "1874437998f6ddd6": "Welcome to J3 Code",
   "85e54785ad23f0a9": [
     "Configuration de",
     " ",
@@ -13079,13 +13080,13 @@
   ],
   "216ab7514aea1d61": "Commencer sans agent",
   "501ce2d99da8bfd1": "Configurez un agent pour commencer.",
-  "b089e0792d542bed": [
-    "J3 Code collecte des données d’utilisation du produit pseudonymisées pour améliorer l’app. Pour vous désinscrire, consultez la",
+  "5471898797fb782d": [
+    "J3 Code disables product telemetry and crash reporting by default. See the",
     " ",
     {
       "t": "a",
       "i": 1,
-      "c": "politique de confidentialité"
+      "c": "privacy policy"
     },
     "."
   ],
@@ -13114,13 +13115,13 @@
   "5986bb07a752ea3e": "Import conversations from Antigravity IDE and CLI into J3 projects.",
   "fef0920fd8ea7842": "Import Antigravity",
   "53d6f3510e1d2505": "Importez vos projets",
-  "01c6bbc1f4d6794d": [
-    "J3 Code peut lire votre historique de sessions ",
+  "cc1271167fd4eadf": [
+    "J3 Code can read your ",
     {
       "i": 1,
       "v": "v"
     },
-    " pour trouver les dossiers dans lesquels vous avez travaillé et leurs remotes git."
+    " session history to find the folders you worked in, and their git remotes."
   ],
   "f38cfff76578bff1": "Trouver mes projets",
   "1c90379ba4454864": "Afficher aussi mes statistiques d’utilisation de ces agents, ce qui peut lire leur connexion pour vérifier les limites",
@@ -13139,7 +13140,7 @@
       "v": "v"
     }
   ],
-  "0070a15f6b693068": "Utilisez J3 Code sur votre téléphone",
+  "7fd62806316fb813": "Use J3 Code on your phone",
   "37c66042ce1906da": "Scannez avec votre téléphone pour obtenir l’app.",
   "1b4364ef89b07f35": "Impossible de vérifier T3 Connect.",
   "7b10d40dd15938e5": "Votre téléphone peut joindre cet ordinateur. Connectez-vous à l’app avec le même compte.",
@@ -15545,6 +15546,9 @@
   "f127c8501fcc93c3": "ex. Travail",
   "92dc35c84197a455": "Couleur d’accent",
   "a32bedfa7112003e": "Repère facultatif affiché dans le sélecteur.",
+  "b647f53a6b1b9128": "Icon",
+  "614d76873eaf15ff": "Optional custom image. On Windows, .exe icons are extracted automatically when unset.",
+  "84b24c12b94823b9": "Optional custom image shown in the picker and sidebar.",
   "a48b34d1adb829b6": "Ajout...",
   "90678cefd1e1704a": "Continuer vers la connexion",
   "8e7ed4a9fd24edb6": "Ajouter une instance",
@@ -17989,6 +17993,11 @@
   "87a02e918f260b79": "Impossible d’ouvrir le lien du fournisseur.",
   "1dc7d71048455fa8": "Impossible de charger le terminal de connexion. Annulez et relancez la connexion.",
   "1ee0928d28ec4af2": "Terminal de connexion du fournisseur",
+  "e74cad421833a89a": "Could not read image.",
+  "3535acf4ae71b340": "Could not set custom icon",
+  "918a19298ead847a": "Change icon",
+  "e674750982254ebe": "Upload icon",
+  "6d49999f19231b80": "Réinitialiser",
   "c47139011d99f0e2": "Mise à jour",
   "3cc17a9a8be985ae": ["Installer ", ["version"]],
   "a4678daede86a9b0": "Réinstaller",
@@ -19195,9 +19204,9 @@
   ],
   "f21837892a7c1322": "Voyez vos agents, importez des projets et configurez votre téléphone.",
   "4caaafb5bd6e5556": "Mentions légales",
-  "3f03f3e80b3c8c28": "Comment nous traitons vos données, y compris les données d’utilisation du produit pseudonymisées collectées par J3 Code.",
+  "15320bf1aeb449da": "How we handle your data. J3 Code disables product telemetry by default.",
   "839480a750be0623": ["Comment nous traitons vos données. ", ["telemetryOff"]],
-  "54519fa37a8ba2b2": "Mentions relatives aux dépendances, ressources et outils facultatifs utilisés par J3 Code.",
+  "f7fe884827cc597b": "Notices for dependencies, assets, and optional tools used by J3 Code.",
   "e39a57514be028e9": "Consulter",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
@@ -19688,7 +19697,6 @@
   "d2bbafbd1f0b3c3f": "Personnaliser",
   "d09966287c279086": "Lignes de fil de la barre latérale",
   "7d30d1a52baa9b9e": "Choisissez ce qu’affiche chaque ligne de fil, et où.",
-  "6d49999f19231b80": "Réinitialiser",
   "5a0b65cefe9ba43f": "Disposition · faites glisser les éléments pour les déplacer",
   "7a867ef413c4517b": "Espace",
   "0f7bd4a3bc5eb8e5": "Le statut d'un fil, comme En cours ou Terminé, s'affiche à la place de son heure. Si l'heure est masquée, le statut reste à la fin de la ligne du haut.",

@@ -7815,6 +7815,7 @@
   ],
   "536d19946cd9f550": "현재 제목이 이미 이 스레드들에 적합합니다.",
   "086b6cef06dbbd41": "해당 제목이 이미 각 스레드에 적합합니다.",
+  "feb5987e3b4d33e9": "Drives",
   "f49a87f1d9610d58": "워크트리 스레드가 시작될 때와 해당 폴더가 복원될 때 실행됩니다",
   "98afc858aabb8604": "스레드의 워크트리가 제거될 때 실행됩니다",
   "7e8476e7306acabe": "이 프로젝트가 워크트리 명령을 실행하도록 허용할까요?",
@@ -12239,7 +12240,7 @@
   ],
   "7f07dbeb56cf7789": ["프로젝트를 다시 확인할 수 없습니다. ", ["error"]],
   "37594e7aadec2c39": "휴대폰",
-  "a561dea696a57dbd": "iPhone 및 Android용 J3 Code 앱",
+  "4bf02d79f64e3db7": "J3 Code app for iPhone and Android",
   "d555ef79e7e50037": "T3 Connect 확인",
   "13cf23e550bff7c3": "T3 Connect가 켜져 있지만 앱이 이 컴퓨터에 연결할 수 없습니다.",
   "2a87380f9cfca8b4": "로그인했습니다. 앱이 연결할 수 있도록 이 컴퓨터를 공유하세요.",
@@ -12289,7 +12290,7 @@
       }
     ]
   ],
-  "edf393ff951b533a": "J3 Code에 오신 것을 환영합니다",
+  "1874437998f6ddd6": "Welcome to J3 Code",
   "85e54785ad23f0a9": [
     {
       "t": "span",
@@ -12303,15 +12304,15 @@
   ],
   "216ab7514aea1d61": "에이전트 없이 시작",
   "501ce2d99da8bfd1": "시작하려면 에이전트를 하나 설정하세요.",
-  "b089e0792d542bed": [
-    "J3 Code는 앱 개선을 위해 가명 처리된 제품 사용 데이터를 수집합니다. 거부하려면",
+  "5471898797fb782d": [
+    "J3 Code disables product telemetry and crash reporting by default. See the",
     " ",
     {
       "t": "a",
       "i": 1,
-      "c": "개인정보처리방침"
+      "c": "privacy policy"
     },
-    "을 확인하세요."
+    "."
   ],
   "b33f35083757b42c": [
     {
@@ -12335,13 +12336,13 @@
   "5986bb07a752ea3e": "Import conversations from Antigravity IDE and CLI into J3 projects.",
   "fef0920fd8ea7842": "Import Antigravity",
   "53d6f3510e1d2505": "프로젝트 가져오기",
-  "01c6bbc1f4d6794d": [
-    "J3 Code는 ",
+  "cc1271167fd4eadf": [
+    "J3 Code can read your ",
     {
       "i": 1,
       "v": "v"
     },
-    " 세션 기록을 읽어 작업한 폴더와 해당 git 원격 저장소를 찾을 수 있습니다."
+    " session history to find the folders you worked in, and their git remotes."
   ],
   "f38cfff76578bff1": "내 프로젝트 찾기",
   "1c90379ba4454864": "이 에이전트들의 사용량 통계도 표시 (한도 확인을 위해 로그인 정보를 읽을 수 있음)",
@@ -12359,7 +12360,7 @@
     },
     " 기록에서"
   ],
-  "0070a15f6b693068": "휴대폰에서 J3 Code 사용",
+  "7fd62806316fb813": "Use J3 Code on your phone",
   "37c66042ce1906da": "휴대폰으로 스캔하여 앱을 받으세요.",
   "1b4364ef89b07f35": "T3 Connect를 확인할 수 없습니다.",
   "7b10d40dd15938e5": "휴대폰에서 이 컴퓨터에 연결할 수 있습니다. 같은 계정으로 앱에 로그인하세요.",
@@ -14642,6 +14643,9 @@
   "f127c8501fcc93c3": "예: 업무",
   "92dc35c84197a455": "강조 색상",
   "a32bedfa7112003e": "선택기에 표시되는 선택적 표시입니다.",
+  "b647f53a6b1b9128": "Icon",
+  "614d76873eaf15ff": "Optional custom image. On Windows, .exe icons are extracted automatically when unset.",
+  "84b24c12b94823b9": "Optional custom image shown in the picker and sidebar.",
   "a48b34d1adb829b6": "추가하는 중...",
   "90678cefd1e1704a": "로그인으로 계속",
   "8e7ed4a9fd24edb6": "인스턴스 추가",
@@ -16994,6 +16998,11 @@
   "87a02e918f260b79": "제공자 링크를 열 수 없습니다.",
   "1dc7d71048455fa8": "로그인 터미널을 불러올 수 없습니다. 취소하고 다시 로그인하세요.",
   "1ee0928d28ec4af2": "제공자 로그인 터미널",
+  "e74cad421833a89a": "Could not read image.",
+  "3535acf4ae71b340": "Could not set custom icon",
+  "918a19298ead847a": "Change icon",
+  "e674750982254ebe": "Upload icon",
+  "6d49999f19231b80": "재설정",
   "c47139011d99f0e2": "업데이트 중",
   "3cc17a9a8be985ae": [["version"], " 설치"],
   "a4678daede86a9b0": "다시 설치",
@@ -18145,9 +18154,9 @@
   ],
   "f21837892a7c1322": "에이전트를 확인하고, 프로젝트를 가져오고, 휴대폰을 설정하세요.",
   "4caaafb5bd6e5556": "법적 고지",
-  "3f03f3e80b3c8c28": "J3 Code가 수집하는 가명 처리된 제품 사용 데이터를 포함해 데이터를 처리하는 방법입니다.",
+  "15320bf1aeb449da": "How we handle your data. J3 Code disables product telemetry by default.",
   "839480a750be0623": ["데이터를 처리하는 방법입니다. ", ["telemetryOff"]],
-  "54519fa37a8ba2b2": "J3 Code에서 사용하는 종속성, 에셋, 선택적 도구에 대한 고지입니다.",
+  "f7fe884827cc597b": "Notices for dependencies, assets, and optional tools used by J3 Code.",
   "e39a57514be028e9": "검토",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
@@ -18638,7 +18647,6 @@
   "d2bbafbd1f0b3c3f": "사용자 지정",
   "d09966287c279086": "사이드바 스레드 행",
   "7d30d1a52baa9b9e": "각 스레드 행에 표시할 내용과 위치를 선택하세요.",
-  "6d49999f19231b80": "재설정",
   "5a0b65cefe9ba43f": "레이아웃 · 항목을 드래그해 이동",
   "7a867ef413c4517b": "간격",
   "0f7bd4a3bc5eb8e5": "작업 중, 완료 같은 스레드 상태는 시간 자리에 표시됩니다. 시간을 숨기면 상태는 맨 위 줄 끝에 남습니다.",

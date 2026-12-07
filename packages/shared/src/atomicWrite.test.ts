@@ -10,7 +10,7 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as TestClock from "effect/testing/TestClock";
 
-import { writeFileStringAtomically } from "./atomicWrite.ts";
+import { retryWindowsRenameLock, writeFileStringAtomically } from "./atomicWrite.ts";
 import * as HostProcess from "./HostProcess.ts";
 
 it.layer(NodeServices.layer)("writeFileStringAtomically", (it) => {
@@ -484,4 +484,51 @@ it.effect("surfaces an unreadable link instead of writing over it", () =>
       ),
     ),
   ),
+);
+
+it.effect("retryWindowsRenameLock retries transient EPERM/EBUSY locks on Windows", () =>
+  Effect.gen(function* () {
+    let attempts = 0;
+    const fiber = yield* Effect.suspend(() => {
+      attempts += 1;
+      if (attempts === 1) return Effect.fail(renameError("EPERM", "C:\\tmp\\a"));
+      if (attempts === 2) return Effect.fail(renameError("EBUSY", "C:\\tmp\\a"));
+      return Effect.succeed("renamed");
+    }).pipe(retryWindowsRenameLock("win32"), Effect.forkChild);
+
+    yield* TestClock.adjust("500 millis");
+    const result = yield* Fiber.join(fiber);
+
+    assert.strictEqual(result, "renamed");
+    assert.strictEqual(attempts, 3);
+  }),
+);
+
+it.effect("retryWindowsRenameLock does not retry non-Windows platforms or ENOENT", () =>
+  Effect.gen(function* () {
+    let linuxAttempts = 0;
+    const linuxFailure = yield* Effect.suspend(() => {
+      linuxAttempts += 1;
+      return Effect.fail(renameError("EPERM", "/tmp/a"));
+    }).pipe(retryWindowsRenameLock("linux"), Effect.flip);
+
+    let enoentAttempts = 0;
+    const enoentFailure = yield* Effect.suspend(() => {
+      enoentAttempts += 1;
+      return Effect.fail(
+        PlatformError.systemError({
+          _tag: "NotFound",
+          module: "FileSystem",
+          method: "rename",
+          pathOrDescriptor: "C:\\tmp\\missing",
+          cause: Object.assign(new Error("ENOENT, rename"), { code: "ENOENT" }),
+        }),
+      );
+    }).pipe(retryWindowsRenameLock("win32"), Effect.flip);
+
+    assert.strictEqual(linuxAttempts, 1);
+    assert.strictEqual(enoentAttempts, 1);
+    assert.strictEqual(linuxFailure.reason._tag, "Unknown");
+    assert.strictEqual(enoentFailure.reason._tag, "NotFound");
+  }),
 );

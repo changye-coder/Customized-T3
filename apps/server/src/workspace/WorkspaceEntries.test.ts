@@ -1207,10 +1207,26 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
         });
 
         expect(directoryResult.entries.map((entry) => entry.name)).toEqual([".config", "config"]);
-        expect(hiddenPrefixResult).toEqual({
+        expect(hiddenPrefixResult).toMatchObject({
           parentPath: cwd,
           entries: [{ name: ".config", fullPath: path.join(cwd, ".config") }],
         });
+      }),
+    );
+
+    it.effect("returns available drive roots when browsing on Windows", () =>
+      Effect.gen(function* () {
+        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+        const cwd = yield* makeTempDir({ prefix: "t3code-workspace-browse-drives-" });
+        const result = yield* workspaceEntries.browse({
+          partialPath: yield* appendSeparator(cwd),
+        });
+        if ((yield* HostProcess.Platform) === "win32") {
+          expect(result.drives?.length ?? 0).toBeGreaterThan(0);
+          expect(result.drives?.every((drive) => /^[A-Z]:\\$/.test(drive))).toBe(true);
+        } else {
+          expect(result.drives).toBeUndefined();
+        }
       }),
     );
 

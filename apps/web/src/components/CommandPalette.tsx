@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
+import { WindowsDriveBar } from "./WindowsDriveBar";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 
@@ -900,6 +901,24 @@ function OpenCommandPaletteDialog(props: {
       : null,
   );
   const browseResult = browseQuery.data;
+  const [knownBrowseDrives, setKnownBrowseDrives] = useState<{
+    readonly environmentId: EnvironmentId | null;
+    readonly drives: ReadonlyArray<string>;
+  }>({ environmentId: null, drives: [] });
+  if (
+    browseResult?.drives &&
+    browseResult.drives.length > 0 &&
+    (knownBrowseDrives.environmentId !== browseEnvironmentId ||
+      knownBrowseDrives.drives.length !== browseResult.drives.length ||
+      knownBrowseDrives.drives.some((drive, index) => drive !== browseResult.drives?.[index]))
+  ) {
+    setKnownBrowseDrives({ environmentId: browseEnvironmentId, drives: browseResult.drives });
+  }
+  const browseDrives =
+    isBrowsing && isWindowsPlatform(browseEnvironmentPlatform)
+      ? (browseResult?.drives ??
+        (knownBrowseDrives.environmentId === browseEnvironmentId ? knownBrowseDrives.drives : []))
+      : [];
   const isBrowsePending = hasBrowseTarget && (browseAccess.isPending || browseQuery.isPending);
   const browseAccessError =
     hasBrowseTarget && !browseAccess.isPending && !browseAccess.canReadFiles
@@ -2642,6 +2661,18 @@ function OpenCommandPaletteDialog(props: {
     );
   };
 
+  const browseToDrive = async (drive: string): Promise<void> => {
+    const nextQuery = getCloneDestinationPath(drive, pinnedCloneDirectoryName);
+    await browseNavigation.run(
+      () => prefetchBrowsePath(drive),
+      () => {
+        setHighlightedItemValue(null);
+        setQuery(nextQuery);
+        setBrowseGeneration((generation) => generation + 1);
+      },
+    );
+  };
+
   const resolvedAddProjectPath = hasTrailingPathSeparator(query)
     ? (browseResult?.parentPath ?? query.trim())
     : (exactBrowseEntry?.fullPath ?? query.trim());
@@ -3462,6 +3493,16 @@ function OpenCommandPaletteDialog(props: {
         <div role="status" className="px-4 py-3 text-sm text-muted-foreground">
           <T>Loading folders...</T>
         </div>
+      ) : null}
+      {browseDrives.length > 0 && !browseAccessError ? (
+        <WindowsDriveBar
+          drives={browseDrives}
+          currentPath={browseResult?.parentPath ?? browsePath.directoryPath}
+          preserveFocus
+          onSelectDrive={(drive) => {
+            void browseToDrive(drive);
+          }}
+        />
       ) : null}
       <CommandPaletteThreadQueryContext value={threadSearchQuery}>
         <CommandPaletteVirtualizedResults

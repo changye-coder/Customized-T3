@@ -7911,6 +7911,7 @@
   ],
   "536d19946cd9f550": "現在のタイトルはすでにこれらのスレッドに合っています。",
   "086b6cef06dbbd41": "それらのタイトルはすでに各スレッドに合っています。",
+  "feb5987e3b4d33e9": "Drives",
   "f49a87f1d9610d58": "ワークツリースレッドの開始時と、そのフォルダーの復元時に実行されます",
   "98afc858aabb8604": "スレッドのワークツリーが削除されるときに実行されます",
   "7e8476e7306acabe": "このプロジェクトにワークツリーコマンドの実行を許可しますか？",
@@ -12394,7 +12395,7 @@
   ],
   "7f07dbeb56cf7789": ["プロジェクトを再確認できませんでした。", ["error"]],
   "37594e7aadec2c39": "スマートフォン",
-  "a561dea696a57dbd": "iPhone と Android 向けの J3 Code アプリ",
+  "4bf02d79f64e3db7": "J3 Code app for iPhone and Android",
   "d555ef79e7e50037": "T3 Connect を確認",
   "13cf23e550bff7c3": "T3 Connect はオンですが、アプリからこのコンピューターに接続できません。",
   "2a87380f9cfca8b4": "サインインしました。アプリから接続できるよう、このコンピューターを共有してください。",
@@ -12443,7 +12444,7 @@
       }
     ]
   ],
-  "edf393ff951b533a": "J3 Code へようこそ",
+  "1874437998f6ddd6": "Welcome to J3 Code",
   "85e54785ad23f0a9": [
     {
       "t": "span",
@@ -12457,15 +12458,15 @@
   ],
   "216ab7514aea1d61": "エージェントなしで開始",
   "501ce2d99da8bfd1": "開始するにはエージェントを 1 つセットアップしてください。",
-  "b089e0792d542bed": [
-    "J3 Code はアプリの改善のために仮名化された製品の使用状況データを収集します。オプトアウトの方法は",
+  "5471898797fb782d": [
+    "J3 Code disables product telemetry and crash reporting by default. See the",
     " ",
     {
       "t": "a",
       "i": 1,
-      "c": "プライバシーポリシー"
+      "c": "privacy policy"
     },
-    " をご覧ください。"
+    "."
   ],
   "b33f35083757b42c": [
     {
@@ -12489,13 +12490,13 @@
   "5986bb07a752ea3e": "Import conversations from Antigravity IDE and CLI into J3 projects.",
   "fef0920fd8ea7842": "Import Antigravity",
   "53d6f3510e1d2505": "プロジェクトを取り込む",
-  "01c6bbc1f4d6794d": [
-    "J3 Code は、",
+  "cc1271167fd4eadf": [
+    "J3 Code can read your ",
     {
       "i": 1,
       "v": "v"
     },
-    " のセッション履歴を読み取り、作業したフォルダとその git リモートを見つけることができます。"
+    " session history to find the folders you worked in, and their git remotes."
   ],
   "f38cfff76578bff1": "プロジェクトを探す",
   "1c90379ba4454864": "これらのエージェントの使用状況も表示する（上限の確認のためにサインイン情報を読み取る場合があります）",
@@ -12513,7 +12514,7 @@
     },
     " の履歴から"
   ],
-  "0070a15f6b693068": "スマートフォンで J3 Code を使う",
+  "7fd62806316fb813": "Use J3 Code on your phone",
   "37c66042ce1906da": "スマートフォンでスキャンしてアプリを入手してください。",
   "1b4364ef89b07f35": "T3 Connect を確認できませんでした。",
   "7b10d40dd15938e5": "スマートフォンからこのコンピューターに接続できます。同じアカウントでアプリにサインインしてください。",
@@ -14711,6 +14712,9 @@
   "f127c8501fcc93c3": "例: 仕事",
   "92dc35c84197a455": "アクセントカラー",
   "a32bedfa7112003e": "選択メニューに表示される任意のマーカーです。",
+  "b647f53a6b1b9128": "Icon",
+  "614d76873eaf15ff": "Optional custom image. On Windows, .exe icons are extracted automatically when unset.",
+  "84b24c12b94823b9": "Optional custom image shown in the picker and sidebar.",
   "a48b34d1adb829b6": "追加しています...",
   "90678cefd1e1704a": "サインインに進む",
   "8e7ed4a9fd24edb6": "インスタンスを追加",
@@ -17097,6 +17101,11 @@
   "87a02e918f260b79": "プロバイダーのリンクを開けませんでした。",
   "1dc7d71048455fa8": "サインイン用のターミナルを読み込めませんでした。キャンセルしてサインインをやり直してください。",
   "1ee0928d28ec4af2": "プロバイダーのサインイン用ターミナル",
+  "e74cad421833a89a": "Could not read image.",
+  "3535acf4ae71b340": "Could not set custom icon",
+  "918a19298ead847a": "Change icon",
+  "e674750982254ebe": "Upload icon",
+  "6d49999f19231b80": "リセット",
   "c47139011d99f0e2": "更新中",
   "3cc17a9a8be985ae": [["version"], " をインストール"],
   "a4678daede86a9b0": "再インストール",
@@ -18257,9 +18266,9 @@
   ],
   "f21837892a7c1322": "エージェントの確認、プロジェクトのインポート、スマートフォンのセットアップができます。",
   "4caaafb5bd6e5556": "法的情報",
-  "3f03f3e80b3c8c28": "J3 Code が収集する仮名化された製品の使用状況データを含め、データの取り扱いについて。",
+  "15320bf1aeb449da": "How we handle your data. J3 Code disables product telemetry by default.",
   "839480a750be0623": ["データの取り扱いについて。", ["telemetryOff"]],
-  "54519fa37a8ba2b2": "J3 Code が使用する依存関係、アセット、オプションのツールに関する通知。",
+  "f7fe884827cc597b": "Notices for dependencies, assets, and optional tools used by J3 Code.",
   "e39a57514be028e9": "レビュー",
   "7c0512387c3a42ea": "安定版",
   "3476687eaa175b32": "Nightly",
@@ -18750,7 +18759,6 @@
   "d2bbafbd1f0b3c3f": "カスタマイズ",
   "d09966287c279086": "サイドバーのスレッド行",
   "7d30d1a52baa9b9e": "各スレッド行に表示する内容と位置を選びます。",
-  "6d49999f19231b80": "リセット",
   "5a0b65cefe9ba43f": "レイアウト · 項目をドラッグして移動",
   "7a867ef413c4517b": "スペーサー",
   "0f7bd4a3bc5eb8e5": "「作業中」や「完了」などのスレッドのステータスは、時間の位置に表示されます。時間を非表示にすると、ステータスは上の行の末尾に残ります。",

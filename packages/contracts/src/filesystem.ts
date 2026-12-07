@@ -42,6 +42,8 @@ export type FilesystemBrowseEntry = typeof FilesystemBrowseEntry.Type;
 export const FilesystemBrowseResult = Schema.Struct({
   parentPath: NonBlankString,
   entries: Schema.Array(FilesystemBrowseEntry),
+  /** Available drive roots (e.g. `C:\`, `D:\`) when browsing a Windows host. */
+  drives: Schema.optionalKey(Schema.Array(NonBlankString)),
 });
 export type FilesystemBrowseResult = typeof FilesystemBrowseResult.Type;
 
