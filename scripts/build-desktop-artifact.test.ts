@@ -1820,6 +1820,12 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         differentialPackage: true,
         include: "apps/desktop/resources/installer.nsh",
       });
+
+      const fs = yield* FileSystem.FileSystem;
+      const installerNsh = yield* fs.readFileString("apps/desktop/resources/installer.nsh");
+      assert.include(installerNsh, "Function j3SanitizeInstallDir");
+      assert.include(installerNsh, 'StrCpy $INSTDIR "$INSTDIR\\J3code"');
+      assert.include(installerNsh, 'StrCmp $0 "\\t3code" doneSanitize');
     }),
   );
 
