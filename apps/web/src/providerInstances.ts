@@ -2,6 +2,7 @@ import { pipe } from "effect/Function";
 import {
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
+  resolveCustomProviderIconDataUrl,
   resolveProjectProviderInstanceEnabled,
   type ModelSelection,
   type ProjectId,
@@ -93,14 +94,16 @@ export function deriveProviderInstanceEntries(
     const driverKind = snapshot.driver;
     const defaultId = defaultInstanceIdForDriver(driverKind);
     const isDefault = instanceId === defaultId;
+    const snapshotIconUrl =
+      driverKind === "acpRegistry"
+        ? snapshot.iconUrl
+        : (resolveCustomProviderIconDataUrl(snapshot.iconUrl) ?? undefined);
     return {
       instanceId,
       driverKind,
       displayName: resolveProviderInstanceDisplayName(snapshot),
       accentColor: normalizeProviderAccentColor(snapshot.accentColor),
-      ...(driverKind === "acpRegistry" && snapshot.iconUrl
-        ? { acpRegistryIconUrl: snapshot.iconUrl }
-        : {}),
+      ...(snapshotIconUrl ? { acpRegistryIconUrl: snapshotIconUrl } : {}),
       continuationGroupKey: snapshot.continuation?.groupKey,
       enabled: snapshot.enabled,
       installed: snapshot.installed,
@@ -165,13 +168,20 @@ function applyProviderInstanceBranding(
   const explicitInstance = Object.hasOwn(settings.providerInstances, entry.instanceId)
     ? settings.providerInstances[entry.instanceId]
     : undefined;
-  if (entry.driverKind !== "acpRegistry" || explicitInstance === undefined) return entry;
+  if (explicitInstance === undefined) return entry;
+  const customIconUrl = resolveCustomProviderIconDataUrl(explicitInstance.customIconUrl);
+  if (entry.driverKind !== "acpRegistry") {
+    return customIconUrl !== null ? { ...entry, acpRegistryIconUrl: customIconUrl } : entry;
+  }
   const config =
     explicitInstance.config !== null && typeof explicitInstance.config === "object"
       ? (explicitInstance.config as Readonly<Record<string, unknown>>)
       : null;
   if (config?.source === "local") {
-    return { ...entry, acpRegistryAgentId: undefined, acpRegistryIconUrl: undefined };
+    // 保留手动上传或服务端提取的本地 .exe 图标，同时清除切自 Registry 时遗留的官方 CDN 图标。
+    const localIconUrl =
+      customIconUrl ?? resolveCustomProviderIconDataUrl(entry.acpRegistryIconUrl) ?? undefined;
+    return { ...entry, acpRegistryAgentId: undefined, acpRegistryIconUrl: localIconUrl };
   }
   const agentId = config?.agentId;
   const iconUrl = config?.registryIconUrl;
@@ -180,9 +190,11 @@ function applyProviderInstanceBranding(
     ...(typeof agentId === "string" && agentId.trim()
       ? { acpRegistryAgentId: agentId.trim() }
       : {}),
-    ...(typeof iconUrl === "string" && iconUrl.trim()
-      ? { acpRegistryIconUrl: iconUrl.trim() }
-      : {}),
+    ...(customIconUrl !== null
+      ? { acpRegistryIconUrl: customIconUrl }
+      : typeof iconUrl === "string" && iconUrl.trim()
+        ? { acpRegistryIconUrl: iconUrl.trim() }
+        : {}),
   };
 }
 

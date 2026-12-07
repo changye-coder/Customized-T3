@@ -29,6 +29,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { getEnvironmentBrowsePlatform } from "../CommandPalette.logic";
+import { WindowsDriveBar } from "../WindowsDriveBar";
 import { resolveTrackedFolderInput, trackedFolderDisplayPath } from "./trackedFolders.logic";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -332,6 +333,14 @@ function AddTrackedFolderDialog(props: {
             </div>
           </DialogHeader>
           <DialogPanel>
+            {browseQuery.data?.drives && browseQuery.data.drives.length > 0 ? (
+              <WindowsDriveBar
+                drives={browseQuery.data.drives}
+                currentPath={browseQuery.data.parentPath ?? browsePath.directoryPath}
+                className="-mx-2 mb-1.5 border-b-0 px-2 py-0"
+                onSelectDrive={(drive) => setQuery(drive)}
+              />
+            ) : null}
             <div className="-mx-2 flex min-h-40 flex-col">
               {parentPath !== null ? (
                 <button type="button" className={rowClassName} onClick={() => setQuery(parentPath)}>

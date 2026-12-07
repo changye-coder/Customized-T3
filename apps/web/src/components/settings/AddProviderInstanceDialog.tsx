@@ -43,6 +43,7 @@ import { RadioGroup } from "../ui/radio-group";
 import { toastManager } from "../ui/toast";
 import { providerClients } from "./providerDriverMeta";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
+import { ProviderCustomIconPicker } from "./ProviderCustomIconPicker";
 import { SettingsGroup } from "./SettingsGroup";
 import { SettingsRow } from "./settingsLayout";
 import { ProviderSettingsForm, deriveProviderSettingsFields } from "./ProviderSettingsForm";
@@ -206,6 +207,9 @@ export function AddProviderInstanceDialog({
   const [localEnvironment, setLocalEnvironment] = useState<
     ReadonlyArray<ProviderInstanceEnvironmentVariable>
   >([]);
+  const [customIconByDriver, setCustomIconByDriver] = useState<Record<string, string | undefined>>(
+    {},
+  );
   const [isManualAcpConfiguration, setIsManualAcpConfiguration] = useState(false);
   const [showMoreProviders, setShowMoreProviders] = useState(initialShowMoreProviders);
   const [configByDriver, setConfigByDriver] = useState<Record<string, Record<string, unknown>>>({});
@@ -388,6 +392,7 @@ export function AddProviderInstanceDialog({
       }),
     );
     setLocalEnvironment([]);
+    setCustomIconByDriver({});
     setHasAttemptedSubmit(false);
   };
 
@@ -406,12 +411,14 @@ export function AddProviderInstanceDialog({
         : (configByDriver[driver] ?? {});
     const hasConfig = Object.keys(config).length > 0;
     const normalizedAccentColor = normalizeProviderAccentColor(accentColor);
+    const customIconUrl = customIconByDriver[driver];
 
     const nextInstance: ProviderInstanceConfig = {
       driver,
       enabled: true,
       ...(label.trim().length > 0 ? { displayName: label.trim() } : {}),
       ...(normalizedAccentColor ? { accentColor: normalizedAccentColor } : {}),
+      ...(customIconUrl ? { customIconUrl } : {}),
       ...(hasConfig ? { config } : {}),
       ...(isLocalAcp && localEnvironment.length > 0 ? { environment: localEnvironment } : {}),
     };
@@ -765,6 +772,33 @@ export function AddProviderInstanceDialog({
                       value={accentColor || undefined}
                       onCommit={(value) => setIdentityDraft({ accentColor: value })}
                       layout="inline"
+                    />
+                  }
+                />
+                <SettingsRow
+                  title={gt`Icon`}
+                  description={
+                    isLocalAcp
+                      ? gt`Optional custom image. On Windows, .exe icons are extracted automatically when unset.`
+                      : gt`Optional custom image shown in the picker and sidebar.`
+                  }
+                  control={
+                    <ProviderCustomIconPicker
+                      driverKind={driver}
+                      displayName={label || driverOption.label}
+                      accentColor={normalizeProviderAccentColor(accentColor)}
+                      acpRegistryAgentId={
+                        isAcpRegistry && !isLocalAcp ? selectedAcp?.id : undefined
+                      }
+                      effectiveIconUrl={
+                        isAcpRegistry && !isLocalAcp
+                          ? (resolveOfficialAcpRegistryIconUrl(selectedAcp?.icon) ?? undefined)
+                          : undefined
+                      }
+                      customIconUrl={customIconByDriver[driver]}
+                      onChange={(next) =>
+                        setCustomIconByDriver((current) => ({ ...current, [driver]: next }))
+                      }
                     />
                   }
                 />

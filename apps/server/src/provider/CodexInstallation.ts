@@ -4,6 +4,7 @@ import {
   type ProviderInstallState,
   type ServerProviderCompatibilityAdvisory,
 } from "@t3tools/contracts";
+import { retryWindowsRenameLock } from "@t3tools/shared/atomicWrite";
 import { cliArchiveTarCommand, parseChecksums } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -19,7 +20,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
@@ -659,7 +659,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
             flag: "wx",
           });
           yield* ensureEligible();
-          yield* fs.rename(pointer, activePath);
+          yield* fs.rename(pointer, activePath).pipe(retryWindowsRenameLock(platform));
           yield* pruneInactiveReleases;
           yield* SubscriptionRef.update(
             state,
@@ -795,10 +795,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
         { flag: "wx", mode: 0o600 },
       );
       // Windows Defender or process rundown may retain codex.exe handles briefly after --version exits.
-      const renameRuntime = fs.rename(runtime, destination);
-      yield* platform === "win32"
-        ? renameRuntime.pipe(Effect.retry({ times: 10, schedule: Schedule.spaced("100 millis") }))
-        : renameRuntime;
+      yield* fs.rename(runtime, destination).pipe(retryWindowsRenameLock(platform));
       yield* activate();
     },
     Effect.scoped,

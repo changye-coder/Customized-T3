@@ -160,6 +160,11 @@ const SYMLINK_TARGET_STAT_TIMEOUT = Duration.seconds(1);
 // A timed-out stat cannot be cancelled and keeps a libuv worker (4 by default) busy,
 // so cap target stats in flight to leave most of the pool to other fs work.
 const MAX_PENDING_SYMLINK_TARGET_STATS = 2;
+const WINDOWS_DRIVE_PROBE_TIMEOUT = Duration.millis(200);
+const WINDOWS_DRIVES_CACHE_TTL_MS = 10_000;
+const WINDOWS_DRIVE_LETTERS = Array.from({ length: 26 }, (_, index) =>
+  String.fromCharCode(65 + index),
+);
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -182,6 +187,34 @@ export const make = Effect.gen(function* () {
       });
   };
   const vcsProcess = yield* VcsProcess.VcsProcess;
+  let windowsDrivesCache: {
+    readonly drives: ReadonlyArray<string>;
+    readonly expiresAt: number;
+  } | null = null;
+
+  const listWindowsDrives = Effect.fn("WorkspaceEntries.listWindowsDrives")(function* () {
+    if ((yield* HostProcess.Platform) !== "win32") return undefined;
+    const now = yield* Clock.currentTimeMillis;
+    if (windowsDrivesCache !== null && now < windowsDrivesCache.expiresAt) {
+      return windowsDrivesCache.drives.length > 0 ? windowsDrivesCache.drives : undefined;
+    }
+    const probed = yield* Effect.forEach(
+      WINDOWS_DRIVE_LETTERS,
+      (letter) => {
+        const root = `${letter}:\\`;
+        return Effect.promise(() =>
+          NodeFSP.access(root).then(
+            () => root,
+            () => null,
+          ),
+        ).pipe(Effect.timeoutOption(WINDOWS_DRIVE_PROBE_TIMEOUT), Effect.map(Option.getOrNull));
+      },
+      { concurrency: 8 },
+    );
+    const drives = probed.filter((drive): drive is string => drive !== null);
+    windowsDrivesCache = { drives, expiresAt: now + WINDOWS_DRIVES_CACHE_TTL_MS };
+    return drives.length > 0 ? drives : undefined;
+  });
 
   const normalizeWorkspaceRoot = Effect.fn("WorkspaceEntries.normalizeWorkspaceRoot")(function* (
     cwd: string,
@@ -306,11 +339,14 @@ export const make = Effect.gen(function* () {
         }
       }
 
+      const drives = yield* listWindowsDrives();
+
       return {
         parentPath,
         entries: entries.toSorted((left, right) =>
           left.name.localeCompare(right.name, undefined, { numeric: true }),
         ),
+        ...(drives ? { drives } : {}),
       };
     },
   );
