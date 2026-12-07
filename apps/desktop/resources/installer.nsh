@@ -8,13 +8,39 @@
   Var t3AppWasRunning
 !endif
 
-!ifdef allowToChangeInstallationDirectory
-  # Preserve the full path from the directory page without electron-builder appending APP_FILENAME.
-  !undef allowToChangeInstallationDirectory
-  !macro customPageAfterChangeDir
-    !insertmacro skipPageIfUpdated
-    !insertmacro MUI_PAGE_DIRECTORY
-  !macroend
+!ifndef BUILD_UNINSTALLER
+  !ifdef allowToChangeInstallationDirectory
+    # Replace electron-builder's default APP_FILENAME suffix check with a dedicated \J3code
+    # subfolder safeguard (while preserving existing \t3code upgrades), so NSIS uninstaller
+    # RMDir /r $INSTDIR can never wipe sibling apps in a shared directory.
+    !undef allowToChangeInstallationDirectory
+    !macro customPageAfterChangeDir
+      !insertmacro skipPageIfUpdated
+      !insertmacro MUI_PAGE_DIRECTORY
+      !define MUI_PAGE_CUSTOMFUNCTION_PRE j3SanitizeInstallDir
+      !define allowToChangeInstallationDirectory
+    !macroend
+
+    Function j3SanitizeInstallDir
+      Push $0
+      loopStripSlash:
+        StrCpy $0 $INSTDIR 1 -1
+        StrCmp $0 "\" 0 doneStripSlash
+        StrCpy $INSTDIR $INSTDIR -1
+        Goto loopStripSlash
+      doneStripSlash:
+
+      # NSIS StrCmp is case-insensitive; keep existing \J3code or \t3code folders untouched.
+      StrCpy $0 $INSTDIR "" -7
+      StrCmp $0 "\J3code" doneSanitize
+      StrCmp $0 "\t3code" doneSanitize
+
+      StrCpy $INSTDIR "$INSTDIR\J3code"
+
+      doneSanitize:
+      Pop $0
+    FunctionEnd
+  !endif
 !endif
 
 !macro customAppRunningMessages
