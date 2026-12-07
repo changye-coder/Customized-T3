@@ -1801,6 +1801,28 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     assert.notInclude(error.message, secret);
   });
 
+  it.effect("lets Windows users choose a per-user installation directory", () =>
+    Effect.gen(function* () {
+      const windows = yield* createBuildConfig(
+        "win",
+        "nsis",
+        "1.2.3",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+
+      assert.deepInclude(windows.nsis, {
+        oneClick: false,
+        perMachine: false,
+        allowToChangeInstallationDirectory: true,
+        differentialPackage: true,
+        include: "apps/desktop/resources/installer.nsh",
+      });
+    }),
+  );
+
   it.effect("signs Windows builds with signtool on Windows and the jsign hook elsewhere", () =>
     Effect.gen(function* () {
       const signedWinConfig = (hostPlatform: string) =>
