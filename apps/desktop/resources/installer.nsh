@@ -8,6 +8,15 @@
   Var t3AppWasRunning
 !endif
 
+!ifdef allowToChangeInstallationDirectory
+  # Preserve the full path from the directory page without electron-builder appending APP_FILENAME.
+  !undef allowToChangeInstallationDirectory
+  !macro customPageAfterChangeDir
+    !insertmacro skipPageIfUpdated
+    !insertmacro MUI_PAGE_DIRECTORY
+  !macroend
+!endif
+
 !macro customAppRunningMessages
   !ifndef BUILD_UNINSTALLER
     StrCpy $t3AppWasRunning 1

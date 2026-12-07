@@ -3019,6 +3019,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   if (platform === "win") {
     buildConfig.npmRebuild = false;
     buildConfig.nsis = {
+      oneClick: false,
+      perMachine: false,
+      allowToChangeInstallationDirectory: true,
       differentialPackage: true,
       include: "apps/desktop/resources/installer.nsh",
     };
