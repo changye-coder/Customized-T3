@@ -16,6 +16,11 @@ on:
         required: false
         default: com.t3tools.t3code.custom
         type: string
+      minify_release:
+        description: Run R8 code shrinking/obfuscation (smaller APK, adds ~13 min)
+        required: false
+        default: false
+        type: boolean
       create_release:
         description: Also attach the APK to a new GitHub Release
         required: false
@@ -63,6 +68,9 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
       - name: Provision Android NDK & CMake
         run: |
           echo "ANDROID_SDK_ROOT=${ANDROID_HOME}" >> "$GITHUB_ENV"
@@ -73,7 +81,7 @@ jobs:
       - name: Configure Gradle cache & memory
         run: |
           mkdir -p "$HOME/.gradle"
-          printf 'org.gradle.caching=true\norg.gradle.daemon=false\norg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m\n' > "$HOME/.gradle/gradle.properties"
+          printf 'org.gradle.caching=true\norg.gradle.parallel=true\norg.gradle.vfs.watch=false\norg.gradle.daemon=false\norg.gradle.jvmargs=-Xmx6144m -XX:MaxMetaspaceSize=1024m\n' > "$HOME/.gradle/gradle.properties"
 
       - name: Exclude expo-observe from Android autolinking (direct-only build)
         working-directory: apps/mobile
@@ -177,12 +185,24 @@ jobs:
 
       - name: Assemble Release APK
         working-directory: apps/mobile/android
+        env:
+          MINIFY_RELEASE: ${{ inputs.minify_release }}
         run: |
+          if [ "$MINIFY_RELEASE" != "true" ]; then
+            sed -i -E '/^android\.enable(Minify|ShrinkResources)InReleaseBuilds=/d' gradle.properties
+            {
+              echo "android.enableMinifyInReleaseBuilds=false"
+              echo "android.enableShrinkResourcesInReleaseBuilds=false"
+            } >> gradle.properties
+            echo "Fast build enabled: R8 minification disabled."
+          fi
           chmod +x gradlew
           ./gradlew :app:assembleRelease \
             -x lintVitalAnalyzeRelease \
             -x lintVitalRelease \
-            -PreactNativeArchitectures="${{ inputs.abi }}"
+            -PreactNativeArchitectures="${{ inputs.abi }}" \
+            -Pandroid.enableMinifyInReleaseBuilds="${{ inputs.minify_release }}" \
+            -Pandroid.enableShrinkResourcesInReleaseBuilds="${{ inputs.minify_release }}"
 
       - name: Verify APK signature, ABIs, and absence of Observe/telemetry endpoints
         id: apk
@@ -220,7 +240,7 @@ jobs:
 
           SHORT_SHA="$(git rev-parse --short HEAD)"
           ABI_TAG="$(echo '${{ inputs.abi }}' | tr ',' '-')"
-          OUT="T3-Code-Clean-Android-${ABI_TAG}-${SHORT_SHA}.apk"
+          OUT="J3-Code-Clean-Android-${ABI_TAG}-${SHORT_SHA}.apk"
           cp "$SRC" "$OUT"
           ls -lh "$OUT"
           echo "apk_file=$OUT" >> "$GITHUB_OUTPUT"
@@ -241,5 +261,5 @@ jobs:
           TAG="android-clean-$(date -u +%Y%m%d)-r${{ github.run_number }}-${{ steps.apk.outputs.short_sha }}"
           gh release create "$TAG" "${{ steps.apk.outputs.apk_file }}" \
             --target "${{ github.sha }}" \
-            --title "T3 Code Clean Android APK ($TAG)" \
+            --title "J3 Code Clean Android APK ($TAG)" \
             --notes "Custom privacy-hardened direct-only Android APK built from commit \`${{ github.sha }}\`: distinct package ID (\`${{ env.T3CODE_ANDROID_PACKAGE }}\`), private release key signed, expo-observe excluded from native autolinking, default-off crash reports & connection traces & analytics identifiers, no Axiom/OTA endpoints, Tailscale/LAN direct connection ready."
