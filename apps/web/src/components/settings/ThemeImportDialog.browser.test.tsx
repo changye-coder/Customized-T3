@@ -443,9 +443,12 @@ it("names a duplicated theme in the UI language", async () => {
     { locale: "de" },
   );
 
-  await page.getByRole("button", { name: "T3 Code duplizieren" }).click();
+  await expect
+    .element(page.getByRole("button", { name: "T3 Chat duplizieren" }))
+    .not.toBeInTheDocument();
+  await page.getByRole("button", { name: "J3 Code duplizieren" }).click();
 
-  expect(useThemeEditorStore.getState().session?.seedName).toBe("T3 Code Kopie");
+  expect(useThemeEditorStore.getState().session?.seedName).toBe("J3 Code Kopie");
 });
 
 it.each(["failed read", "batch install"])(

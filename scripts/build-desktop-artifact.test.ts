@@ -601,6 +601,10 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       );
 
       assert.nestedPropertyVal(linux, "linux.desktop.entry.StartupWMClass", "com.t3tools.T3Code");
+      assert.nestedPropertyVal(linux, "linux.executableName", "t3code");
+      assert.deepNestedPropertyVal(linux, "linux.protocols", [
+        { name: "J3 Code", schemes: ["t3code", "t3code-dev"] },
+      ]);
     }),
   );
 
@@ -634,17 +638,24 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
   it.effect("names updatable AppImages without a version and apart per channel", () =>
     Effect.gen(function* () {
-      const appImageName = (version: string) =>
-        createBuildConfig("linux", "AppImage", version, false, false, undefined, undefined).pipe(
-          Effect.map((config) => (config.appImage as { artifactName: string }).artifactName),
+      for (const [version, productName, appImageName] of [
+        ["0.0.37", "J3 Code (Beta)", "J3-Code-${arch}.${ext}"],
+        ["0.0.38-nightly.20261026.3740", "J3 Code (Nightly)", "J3-Code-Nightly-${arch}.${ext}"],
+      ] as const) {
+        const config = yield* createBuildConfig(
+          "linux",
+          "AppImage",
+          version,
+          false,
+          false,
+          undefined,
+          undefined,
         );
-
-      const stable = yield* appImageName("0.0.37");
-      const nightly = yield* appImageName("0.0.38-nightly.20261026.3740");
-
-      assert.notInclude(stable, "${version}");
-      assert.notInclude(nightly, "${version}");
-      assert.notEqual(stable, nightly);
+        assert.equal(config.productName, productName);
+        assert.equal(config.artifactName, "J3-Code-${version}-${arch}.${ext}");
+        assert.equal(config.appId, "com.t3tools.t3code");
+        assert.nestedPropertyVal(config, "appImage.artifactName", appImageName);
+      }
     }).pipe(
       Effect.provide(
         ConfigProvider.layer(
@@ -654,7 +665,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
-  it.effect("declares Calendar and Apple Events access for hosted commands in macOS builds", () =>
+  it.effect("brands macOS permissions and protocol names across release channels", () =>
     Effect.gen(function* () {
       for (const version of ["0.1.0", "0.1.1-nightly.20261019.1"]) {
         for (const signed of [false, true]) {
@@ -669,14 +680,24 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           );
           const mac = config.mac as { extendInfo: Record<string, unknown> };
           for (const key of [
+            "NSLocalNetworkUsageDescription",
             "NSCalendarsUsageDescription",
             "NSCalendarsFullAccessUsageDescription",
             "NSCalendarsWriteOnlyAccessUsageDescription",
+            "NSScreenCaptureUsageDescription",
+            "NSCameraUsageDescription",
+            "NSMicrophoneUsageDescription",
             "NSAppleEventsUsageDescription",
+            "NSSpeechRecognitionUsageDescription",
           ]) {
-            assert.isString(mac.extendInfo[key], `${version}, signed=${signed}: ${key}`);
-            assert.isNotEmpty(mac.extendInfo[key]);
+            const description = mac.extendInfo[key];
+            assert.isString(description);
+            assert.include(description, "J3 Code", `${version}, signed=${signed}: ${key}`);
           }
+          assert.deepNestedPropertyVal(config, "mac.protocols.0", {
+            name: "J3 Code",
+            schemes: ["t3code", "t3code-dev"],
+          });
         }
       }
     }),
