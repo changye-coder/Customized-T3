@@ -1678,6 +1678,148 @@ describe("OrchestratorMcpService provider resolution", () => {
   } as unknown as OrchestrationV2ThreadProjection;
 
   it.effect.each([
+    { name: "defaults", configured: true },
+    { name: "option overrides", configured: true, overrideOptions: true },
+    { name: "explicit selection and isolation", configured: true, overrideTarget: true },
+    { name: "parent fallback without a worker", configured: false },
+  ] as const)("resolves Collaborate worker $name", (testCase) =>
+    Effect.gen(function* () {
+      const workerInstanceId = ProviderInstanceId.make("codex-worker");
+      const driver = ProviderDriverKind.make("codex");
+      const model = "worker-model";
+      const optionDefaults = [
+        { id: "effort", value: "high" },
+        { id: "fast", value: true },
+      ] as const;
+      const defaultWorker = {
+        modelSelection: { instanceId: workerInstanceId, model, options: optionDefaults },
+        isolation: "worktree",
+      } as const;
+      const explicitSelection = "overrideTarget" in testCase || !testCase.configured;
+      const task = {
+        id: taskId,
+        threadId: parentThreadId,
+        origin: "app_owned",
+        childThreadId,
+        providerInstanceId: explicitSelection ? codexInstanceId : workerInstanceId,
+        model: explicitSelection ? "gpt-5.4" : model,
+        status: "running",
+        result: null,
+      };
+      const commands: Array<OrchestrationV2ServerCommand> = [];
+      const dependencies = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          hasReceipt: () => Effect.succeed(false),
+          getThreadRecords: (threadId) => {
+            if (threadId !== parentThreadId) return Effect.succeed(childProjection);
+            const parent = parentProjection(commands.length > 0 ? [task] : []);
+            return Effect.succeed({
+              ...parent,
+              thread: { ...parent.thread, worktreePath: null, interactionMode: "collaborate" },
+            });
+          },
+          dispatch: (command) =>
+            Effect.sync(() => {
+              commands.push(command);
+              return {
+                sequence: 1,
+                storedEvents: [{ event: { type: "subagent.updated", payload: task } }],
+              } as never;
+            }),
+        }),
+        ServerSettings.layerTest({
+          collaboration: { defaultWorker: testCase.configured ? defaultWorker : null },
+        }),
+        providerRegistryLayer([
+          providerSnapshot({ instanceId: codexInstanceId, driver, model: "gpt-5.4" }),
+          {
+            ...providerSnapshot({ instanceId: workerInstanceId, driver, model }),
+            models: [
+              {
+                slug: model,
+                name: model,
+                isCustom: false,
+                capabilities: {
+                  optionDescriptors: [
+                    {
+                      id: "effort",
+                      label: "Effort",
+                      type: "select",
+                      options: [
+                        { id: "high", label: "High" },
+                        { id: "low", label: "Low" },
+                      ],
+                    },
+                    { id: "fast", label: "Fast", type: "boolean" },
+                  ],
+                },
+              },
+            ],
+          },
+        ]),
+        adapterRegistryLayer([codexInstanceId, workerInstanceId]),
+        Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+      );
+      const serviceLayer = OrchestratorMcpService.layer.pipe(
+        Layer.provide(
+          Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+            isNonGitProject: () => Effect.succeed(true),
+            childWorktreeRepositories: () => Effect.undefined,
+          }),
+        ),
+        Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+        Layer.provide(dependencies),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        yield* service.delegateTask(scope, {
+          task: "Review the decoder.",
+          role: "review",
+          specialty: "Effect Schema",
+          interactionMode: "collaborate",
+          ...("overrideOptions" in testCase
+            ? { target: { options: [{ id: "effort", value: "low" }] } }
+            : {}),
+          ...("overrideTarget" in testCase
+            ? { target: { providerInstanceId: codexInstanceId }, isolation: "shared" }
+            : {}),
+        });
+      }).pipe(Effect.provide(serviceLayer));
+      const command = commands[0];
+      assert.strictEqual(command?.type, "delegated_task.request");
+      if (command?.type !== "delegated_task.request") return;
+      assert.strictEqual(command.interactionMode, "default");
+      assert.strictEqual(command.specialty, "Effect Schema");
+      assert.strictEqual(
+        command.task,
+        "Act as the review sub-agent for this task. Your specialty for this task is Effect Schema.\n\nReview the decoder.",
+      );
+      assert.deepEqual(
+        command.modelSelection,
+        explicitSelection
+          ? { instanceId: codexInstanceId, model: "gpt-5.4" }
+          : {
+              instanceId: workerInstanceId,
+              model,
+              options:
+                "overrideOptions" in testCase
+                  ? [{ id: "effort", value: "low" }, optionDefaults[1]]
+                  : optionDefaults,
+            },
+      );
+      assert.deepEqual(
+        command.workspaceStrategy,
+        explicitSelection ? undefined : { type: "worktree", baseRef: "HEAD" },
+      );
+    }),
+  );
+
+  it.effect.each([
     "parent completion",
     "nested child completion",
     "child run completion",

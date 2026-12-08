@@ -48,7 +48,9 @@ and permission claims match what the protocol can enforce.
   not fake a mode by auto-answering approvals in T3. Unoffered stored modes fall back to Supervised.
   Pass native approval and question option IDs through unchanged, and ensure every request can be
   declined.
-- **Hide plan mode unless it produces proposed-plan cards.**
+- **Plan mode visibility defaults to driver capability.** Drivers can show it when they support
+  proposed-plan cards. ACP Registry drivers detect it from the session's advertised modes and
+  configuration choices. An instance's visibility setting can override the driver default.
 - **Startup phases come from real signals.** An adapter reports the step a starting turn is on as
   `startupPhase` on its provider session, and only when the protocol says so: a notification or an
   awaited request with one meaning, never a timer. Clear it the moment the provider can be doing

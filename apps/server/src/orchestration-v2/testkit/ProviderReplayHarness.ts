@@ -2,10 +2,11 @@ import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type {
-  ManagedPolicyDocument,
-  ProviderDriverKind,
-  ProviderReplayTranscript,
+import {
+  providerNativeInteractionMode,
+  type ManagedPolicyDocument,
+  type ProviderDriverKind,
+  type ProviderReplayTranscript,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -332,7 +333,7 @@ export function layerWithRegistry<Error>(
         resolve: (input) =>
           Effect.succeed({
             runtimeMode: input.thread.runtimeMode,
-            interactionMode: input.thread.interactionMode,
+            interactionMode: providerNativeInteractionMode(input.thread.interactionMode),
             cwd: input.thread.worktreePath ?? workspace,
           }),
       };

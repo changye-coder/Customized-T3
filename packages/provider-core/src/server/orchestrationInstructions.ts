@@ -1,5 +1,42 @@
-import type { ProviderInteractionMode } from "@t3tools/contracts";
+import {
+  providerNativeInteractionMode,
+  type CollaborationConfirmationPolicy,
+  type CollaborationWorkerConfig,
+  type ProviderInteractionMode,
+} from "@t3tools/contracts";
 import type { McpToolExposureMode } from "./mcpSession.ts";
+
+const collaborationConfirmationInstructions = {
+  confirm:
+    "Present a concise plan and how you will split the work. Wait for the user's confirmation before delegating implementation.",
+  adaptive:
+    "Delegate clear, bounded tasks directly and verify the results. Ask for confirmation first on major architecture tradeoffs, ambiguity, or high-risk changes.",
+  autonomous:
+    "Make reasonable decisions following AGENTS.md and favoring minimal complexity. Record your rationale and keep delegating, verifying, and fixing until complete, including through long or overnight runs. Pause only for a hard external blocker or before a destructive, irreversible action.",
+} satisfies Record<CollaborationConfirmationPolicy, string>;
+
+export function buildCollaborationModeInstructions(input: {
+  readonly confirmationPolicy: CollaborationConfirmationPolicy;
+  readonly defaultWorker: CollaborationWorkerConfig | null;
+}): string {
+  const worker = input.defaultWorker;
+  const workerInstructions =
+    worker === null
+      ? "No default worker is configured. Check `orchestrator_capabilities` for available providers, models, and options."
+      : `Configured local worker: providerInstanceId ${JSON.stringify(worker.modelSelection.instanceId).slice(0, 100)}, model ${JSON.stringify(worker.modelSelection.model).slice(0, 140)}, isolation ${worker.isolation}, options ${JSON.stringify(worker.modelSelection.options ?? []).slice(0, 400)}. Omit \`target\` and \`isolation\` to use these defaults. An options-only target overrides the configured values by option ID.`;
+
+  return `## T3 Code interaction mode: Collaborate
+
+You are the coordinator for this turn. Plan the work, use \`delegate_task\` for workers, review their diffs and test evidence, and decide when the result is ready to accept. Avoid large implementation edits yourself. Handle Q&A, documentation, authorized git operations, and trivial edits (roughly 1–2 files and 20–30 lines) directly. Delegate multi-file implementation, refactoring, broad codebase research, parallelizable modules, and independent reviews or test runs.
+
+Keep the main thread's context lean and delegate broad codebase exploration or multi-file searches to workers.
+
+${workerInstructions} You may override provider, model, reasoning options, and isolation. Set \`role\` or \`specialty\` when useful. Small and medium tasks can use a plain brief.
+
+Confirmation policy (${input.confirmationPolicy}): ${collaborationConfirmationInstructions[input.confirmationPolicy]}
+
+Workers research, implement, test, and report evidence. Keep pushes and PR creation with the coordinator. As coordinator, commit, push, or open a PR only when the user requests it.`;
+}
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
 export const t3CodeOrchestrationSections = (nativeSubagents = true): ReadonlyArray<string> => [
@@ -91,8 +128,10 @@ export function t3AcpPromptWithInstructions(input: {
 }): string {
   // Native slash commands must remain at the start of the prompt.
   if (input.prompt.trimStart().startsWith("/")) return input.prompt;
+  const interactionMode = providerNativeInteractionMode(input.state.interactionMode);
   if (
-    input.previousState?.interactionMode === input.state.interactionMode &&
+    input.previousState !== undefined &&
+    providerNativeInteractionMode(input.previousState.interactionMode) === interactionMode &&
     input.previousState.hasT3Mcp === input.state.hasT3Mcp &&
     input.previousState.hasDeviceTools === input.state.hasDeviceTools &&
     input.previousState.toolExposure === input.state.toolExposure
@@ -100,7 +139,7 @@ export function t3AcpPromptWithInstructions(input: {
     return input.prompt;
   }
   const instructions = [
-    input.state.interactionMode === "plan"
+    interactionMode === "plan"
       ? T3_CODE_ACP_PLAN_MODE_INSTRUCTIONS
       : T3_CODE_ACP_DEFAULT_MODE_INSTRUCTIONS,
     ...(input.state.hasT3Mcp

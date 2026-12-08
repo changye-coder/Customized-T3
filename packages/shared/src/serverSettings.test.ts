@@ -33,6 +33,34 @@ const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 
 const FOLDED_SERVER_SETTINGS = { ...DEFAULT_SERVER_SETTINGS, projectSettingsFolded: true };
 
+describe("collaboration settings patches", () => {
+  it("preserves sibling settings and replaces or clears a worker without inheriting its options", () => {
+    const defaultPlanner = { instanceId: ProviderInstanceId.make("codex"), model: "planner" };
+    const workerModel = { ...defaultPlanner, model: "worker" };
+    const configured = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      collaboration: {
+        defaultPlanner,
+        defaultWorker: {
+          modelSelection: { ...workerModel, options: [{ id: "effort", value: "high" }] },
+          isolation: "worktree",
+        },
+      },
+    });
+    const defaultWorker = { modelSelection: workerModel, isolation: "shared" } as const;
+    const updated = applyServerSettingsPatch(configured, {
+      collaboration: { defaultWorker, confirmationPolicy: "autonomous" },
+    });
+    expect(updated.collaboration).toEqual({
+      defaultPlanner,
+      defaultWorker,
+      confirmationPolicy: "autonomous",
+    });
+    expect(
+      applyServerSettingsPatch(updated, { collaboration: { defaultWorker: null } }).collaboration,
+    ).toEqual({ defaultPlanner, defaultWorker: null, confirmationPolicy: "autonomous" });
+  });
+});
+
 describe("fallbackTextGenerationModelSelection", () => {
   it("uses Big Pickle when only OpenCode is enabled", () => {
     expect(

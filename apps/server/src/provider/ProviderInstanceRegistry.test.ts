@@ -433,6 +433,45 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect.each([
+    { driver: CodexDriver, supported: true },
+    { driver: PiDriver, supported: false },
+  ])("changes Plan mode visibility without retiring $driver.driverKind", ({ driver, supported }) =>
+    Effect.gen(function* () {
+      const instanceId = ProviderInstanceId.make("account-a");
+      const entry = {
+        driver: driver.driverKind,
+        enabled: false,
+        config: driver.defaultConfig(),
+      };
+      const { registry, mutator } = yield* makeProviderInstanceRegistry({
+        drivers: [driver],
+        configMap: { [instanceId]: entry },
+      });
+      const instance = (yield* registry.getInstance(instanceId))!;
+      const retired = yield* instance.orchestrationAdapter.retired!.pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      expect((yield* instance.snapshot.getSnapshot).showInteractionModeToggle).toBe(supported);
+      const changes = yield* registry.subscribeChanges;
+
+      for (const [planModeVisibility, expected] of [
+        ["show", true],
+        ["hide", false],
+        ["auto", supported],
+        [undefined, supported],
+      ] as const) {
+        yield* mutator.reconcile({
+          [instanceId]: planModeVisibility === undefined ? entry : { ...entry, planModeVisibility },
+        });
+        yield* PubSub.take(changes);
+        expect(yield* registry.getInstance(instanceId)).toBe(instance);
+        expect(retired.pollUnsafe()).toBeUndefined();
+        expect((yield* instance.snapshot.getSnapshot).showInteractionModeToggle).toBe(expected);
+      }
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("retires the adapter only when a runtime setting changes", () =>
     Effect.gen(function* () {
       const instanceId = ProviderInstanceId.make("account-a");

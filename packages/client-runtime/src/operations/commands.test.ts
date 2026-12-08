@@ -51,6 +51,7 @@ import {
   promoteQueuedRun,
   revertThreadCheckpoint,
   resumeThreadQueue,
+  setThreadInteractionMode,
   startThreadTurn,
 } from "./commands.ts";
 
@@ -281,7 +282,7 @@ describe("V2 environment commands", () => {
           attachments: [],
         },
         runtimeMode: "full-access",
-        interactionMode: "default",
+        interactionMode: "collaborate",
         titleSeed: "Continue here",
         bootstrap: {
           createThread: {
@@ -289,7 +290,8 @@ describe("V2 environment commands", () => {
             title: "Thread",
             modelSelection: v2Projection.thread.modelSelection,
             runtimeMode: "full-access",
-            interactionMode: "default",
+            interactionMode: "collaborate",
+            collaborationPolicy: "confirm",
             branch: "feature",
             worktreePath: "/workspace/project-worktrees/feature",
             createdAt: "2026-06-20T00:00:00.000Z",
@@ -301,12 +303,37 @@ describe("V2 environment commands", () => {
         threadId: v2ThreadId,
         title: "Continue here",
         generateTitle: true,
+        interactionMode: "collaborate",
+        collaborationPolicy: "confirm",
         workspaceStrategy: {
           type: "existing_worktree",
           worktreePath: "/workspace/project-worktrees/feature",
           branch: "feature",
         },
       });
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect("sends an explicit clear for a collaboration override", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({ commands, projects: [] });
+      yield* setThreadInteractionMode({
+        commandId: CommandId.make("clear-collaboration-policy"),
+        threadId: v2ThreadId,
+        interactionMode: "collaborate",
+        collaborationPolicy: null,
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+
+      expect(commands).toEqual([
+        {
+          type: "thread.interaction-mode.set",
+          commandId: "clear-collaboration-policy",
+          threadId: v2ThreadId,
+          interactionMode: "collaborate",
+          collaborationPolicy: null,
+        },
+      ]);
     }).pipe(Effect.provide(layerTestRandom)),
   );
 

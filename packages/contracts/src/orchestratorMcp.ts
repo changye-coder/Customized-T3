@@ -26,7 +26,12 @@ import {
   ScheduledTaskSchedule,
   ScheduledTaskUpsertSchedule,
 } from "./scheduledTask.ts";
-import { ProviderInteractionMode, ProviderRequestKind, RuntimeMode } from "./providerPolicy.ts";
+import {
+  CollaborationWorkerIsolation,
+  ProviderInteractionMode,
+  ProviderRequestKind,
+  RuntimeMode,
+} from "./providerPolicy.ts";
 import { PullRequestState } from "./pullRequest.ts";
 import {
   ThreadLinkedPullRequest,
@@ -37,6 +42,7 @@ import { secretRequestPageUrl } from "./secretRequest.ts";
 import { hasOnlyPairedSurrogates } from "./threadMetadataMcp.ts";
 import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTitle.ts";
 import {
+  DelegatedTaskSpecialty,
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
@@ -178,10 +184,13 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   ),
   title: Schema.optional(OrchestratorMcpTitle),
   role: Schema.optional(OrchestratorMcpTaskRole),
+  specialty: Schema.optional(
+    DelegatedTaskSpecialty.annotate({ description: "Optional short specialty for this task." }),
+  ),
   isolation: Schema.optional(
-    Schema.Literals(["shared", "worktree"]).annotate({
+    CollaborationWorkerIsolation.annotate({
       description:
-        "'shared' (default): parent checkout. 'worktree': new prepared checkout from the parent commit, for a separate checkout or PR per child. Uncommitted edits stay out.",
+        "'shared': parent checkout. 'worktree': prepared checkout from the parent commit, excluding uncommitted edits. Omit for the configured isolation in Collaborate mode or the shared checkout otherwise.",
     }),
   ),
   mode: Schema.optional(

@@ -39,6 +39,33 @@ export function flattenSelectChoices(
   return options.flatMap((candidate) => ("value" in candidate ? [candidate] : candidate.options));
 }
 
+export const isAcpModeConfigOption = (
+  option: EffectAcpSchema.SessionConfigOption,
+): option is Extract<EffectAcpSchema.SessionConfigOption, { readonly type: "select" }> =>
+  option.type === "select" &&
+  (option.category === "mode" || option.category === "collaboration_mode");
+
+// Copilot advertises URL ids such as `https://agentclientprotocol.com/protocol/session-modes#plan`.
+export function isAcpPlanModeId(id: string): boolean {
+  const name = id.slice(id.lastIndexOf("#") + 1);
+  return name === "plan" || name === "architect";
+}
+
+export function acpSessionPlanModeSupport(
+  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
+  modeState: AcpSessionModeState | undefined,
+): boolean | undefined {
+  if (modeState === undefined && configOptions.length === 0) return undefined;
+  return (
+    modeState?.availableModes.some((mode) => isAcpPlanModeId(mode.id)) === true ||
+    configOptions
+      .filter(isAcpModeConfigOption)
+      .some((option) =>
+        flattenSelectChoices(option.options).some(({ value }) => isAcpPlanModeId(value)),
+      )
+  );
+}
+
 function selectChoices(
   candidates: ReadonlyArray<{
     readonly value: string;

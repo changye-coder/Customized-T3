@@ -4,6 +4,7 @@ import {
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpInteractionMode,
   type OrchestratorMcpRuntimeMode,
+  providerNativeInteractionMode,
   type ProviderInteractionMode,
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
@@ -79,7 +80,9 @@ export function resolveInteractionMode(
   parentMode: ProviderInteractionMode,
   requested: OrchestratorMcpInteractionMode | undefined,
 ): Effect.Effect<ProviderInteractionMode, OrchestratorMcpFailure> {
-  const resolved = requested === undefined || requested === "inherit" ? parentMode : requested;
+  const resolved = providerNativeInteractionMode(
+    requested === undefined || requested === "inherit" ? parentMode : requested,
+  );
   return interactionModeRank(resolved) > interactionModeRank(parentMode)
     ? Effect.fail(
         new OrchestratorMcpFailure({
@@ -150,7 +153,14 @@ export const providerOptionDescriptors = (
 
 /** The task as its child receives it, with the role the caller asked for. */
 export function taskPrompt(input: OrchestratorMcpDelegateTaskInput): string {
-  return input.role === undefined || input.role === "general"
-    ? input.task
-    : `Act as the ${input.role} sub-agent for this task.\n\n${input.task}`;
+  const role = input.role === undefined || input.role === "general" ? undefined : input.role;
+  const prefix = [
+    role === undefined ? undefined : `Act as the ${role} sub-agent for this task.`,
+    input.specialty === undefined
+      ? undefined
+      : `Your specialty for this task is ${input.specialty}.`,
+  ]
+    .filter((line) => line !== undefined)
+    .join(" ");
+  return prefix === "" ? input.task : `${prefix}\n\n${input.task}`;
 }

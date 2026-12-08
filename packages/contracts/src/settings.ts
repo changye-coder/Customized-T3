@@ -36,7 +36,13 @@ import {
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProjectScript, type ProjectMutation } from "./project.ts";
-import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
+import {
+  CollaborationConfirmationPolicy,
+  CollaborationWorkerIsolation,
+  DEFAULT_COLLABORATION_CONFIRMATION_POLICY,
+  DEFAULT_RUNTIME_MODE,
+  RuntimeMode,
+} from "./providerPolicy.ts";
 import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from "./browserProfile.ts";
 import {
   BrowserRecordingFrameRate,
@@ -1431,7 +1437,29 @@ export const CloudSpeechCredentials = Schema.Struct({
   openrouter: CloudSpeechCredential,
 });
 
+export const CollaborationWorkerConfig = Schema.Struct({
+  modelSelection: ModelSelection,
+  isolation: CollaborationWorkerIsolation.pipe(
+    Schema.withDecodingDefault(Effect.succeed("shared" as const)),
+  ),
+});
+export type CollaborationWorkerConfig = typeof CollaborationWorkerConfig.Type;
+
+export const CollaborationSettings = Schema.Struct({
+  defaultPlanner: Schema.NullOr(ModelSelection).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  defaultWorker: Schema.NullOr(CollaborationWorkerConfig).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  confirmationPolicy: CollaborationConfirmationPolicy.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_COLLABORATION_CONFIRMATION_POLICY)),
+  ),
+});
+export type CollaborationSettings = typeof CollaborationSettings.Type;
+
 export const ServerSettings = Schema.Struct({
+  collaboration: CollaborationSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   providerModelPreferences: Schema.NullOr(ProviderModelPreferences).pipe(
@@ -1887,6 +1915,13 @@ const ModelSelectionPatch = Schema.Struct({
 });
 
 export const ServerSettingsPatch = Schema.Struct({
+  collaboration: Schema.optionalKey(
+    Schema.Struct({
+      defaultPlanner: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+      defaultWorker: Schema.optionalKey(Schema.NullOr(CollaborationWorkerConfig)),
+      confirmationPolicy: Schema.optionalKey(CollaborationConfirmationPolicy),
+    }),
+  ),
   setModelFavorites: Schema.optionalKey(
     Schema.Array(Schema.Struct({ ...ModelFavorite.fields, favorite: Schema.Boolean })),
   ),
