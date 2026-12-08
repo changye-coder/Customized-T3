@@ -3,8 +3,9 @@ import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
-import { CircleAlertIcon, Code2Icon, ListTodoIcon } from "lucide-react";
+import { ChevronUpIcon, CircleAlertIcon, Code2Icon, ListTodoIcon, UsersIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
+import { CollaborationPopover, type CollaborationPopoverProps } from "./CollaborationPopover";
 import { ComposerControl, ComposerControlIcon } from "./ComposerControl";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
@@ -36,6 +37,8 @@ import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
 
 export function ComposerInteractionModeControl(props: {
   interactionMode: ProviderInteractionMode;
+  supportsPlanMode: boolean;
+  collaboration: Omit<CollaborationPopoverProps, "trigger" | "selected" | "description">;
   size: "sm" | "xs";
   onChange: (mode: ProviderInteractionMode) => void;
 }) {
@@ -55,6 +58,13 @@ export function ComposerInteractionModeControl(props: {
       description: gt`The agent drafts a plan before making changes.`,
       icon: ListTodoIcon,
     },
+    {
+      value: "collaborate" as const,
+      label: gt`Collaborate`,
+      accessibleName: gt`Collaborate mode`,
+      description: gt`The coordinator delegates work to subagents.`,
+      icon: UsersIcon,
+    },
   ];
   return (
     <div
@@ -63,29 +73,48 @@ export function ComposerInteractionModeControl(props: {
       className="inline-flex h-7 shrink-0 items-center rounded-(--control-radius) bg-input/40 p-0.5"
     >
       {modes.map((mode) => {
-        const Icon = mode.icon;
         const selected = props.interactionMode === mode.value;
-        return (
+        if (mode.value === "plan" && !props.supportsPlanMode && !selected) return null;
+        const control = (
+          <ComposerControl
+            size={props.size}
+            className={cn(
+              "rounded-sm px-1.5",
+              selected
+                ? "border-primary/35 bg-primary/12 text-foreground shadow-xs [&_svg]:text-primary"
+                : "text-muted-foreground [&_svg]:text-muted-foreground",
+              mode.value === "collaborate" &&
+                selected &&
+                "group/collaborate @max-[420px]/composer-surface:gap-0.5",
+            )}
+            aria-label={mode.accessibleName}
+            aria-pressed={selected}
+            onClick={selected ? undefined : () => props.onChange(mode.value)}
+          >
+            <ComposerControlIcon icon={mode.icon} size={props.size} />
+            <span className="@max-[420px]/composer-surface:sr-only" data-composer-control-label>
+              {mode.label}
+            </span>
+            {mode.value === "collaborate" && selected ? (
+              <ComposerControlIcon
+                icon={ChevronUpIcon}
+                size={props.size}
+                className="group-aria-expanded/collaborate:rotate-180"
+              />
+            ) : null}
+          </ComposerControl>
+        );
+        return mode.value === "collaborate" ? (
+          <CollaborationPopover
+            key={mode.value}
+            {...props.collaboration}
+            selected={selected}
+            description={mode.description}
+            trigger={control}
+          />
+        ) : (
           <Tooltip key={mode.value}>
-            <TooltipTrigger
-              render={
-                <ComposerControl
-                  size={props.size}
-                  className={cn(
-                    "rounded-sm px-1.5",
-                    selected
-                      ? "border-primary/35 bg-primary/12 text-foreground shadow-xs [&_svg]:text-primary"
-                      : "text-muted-foreground [&_svg]:text-muted-foreground",
-                  )}
-                  aria-label={mode.accessibleName}
-                  aria-pressed={selected}
-                  onClick={() => props.onChange(mode.value)}
-                />
-              }
-            >
-              <ComposerControlIcon icon={Icon} size={props.size} />
-              <span data-composer-control-label>{mode.label}</span>
-            </TooltipTrigger>
+            <TooltipTrigger render={control} />
             <TooltipPopup side="top">{mode.description}</TooltipPopup>
           </Tooltip>
         );
@@ -112,7 +141,12 @@ export function ComposerControlsBar(props: {
   selectedInstanceId: ProviderInstanceId;
   selectedModel: string;
   selectedProviderModels: ServerProvider["models"];
-  showInteractionModeToggle: boolean;
+  supportsPlanMode: boolean;
+  collaborationPolicy: CollaborationPopoverProps["policy"];
+  defaultCollaborationPolicy: CollaborationPopoverProps["defaultPolicy"];
+  defaultWorker: CollaborationPopoverProps["worker"];
+  plannerSwitch: CollaborationPopoverProps["plannerSwitch"];
+  onCollaborationPolicyChange: CollaborationPopoverProps["onPolicyChange"];
   interactionMode: ProviderInteractionMode;
   onInteractionModeChange: (mode: ProviderInteractionMode) => void;
   composerModelOptions: ReturnType<typeof useComposerProviderModel>["composerModelOptions"];
@@ -162,7 +196,6 @@ export function ComposerControlsBar(props: {
     selectedInstanceId,
     selectedModel,
     selectedProviderModels,
-    showInteractionModeToggle,
     interactionMode,
     onInteractionModeChange,
     composerModelOptions,
@@ -334,13 +367,22 @@ export function ComposerControlsBar(props: {
   ) : (
     <>
       {composerModelPicker}
-      {showInteractionModeToggle ? (
-        <ComposerInteractionModeControl
-          interactionMode={interactionMode}
-          size={controlSize}
-          onChange={onInteractionModeChange}
-        />
-      ) : null}
+      <ComposerInteractionModeControl
+        interactionMode={interactionMode}
+        supportsPlanMode={props.supportsPlanMode}
+        size={controlSize}
+        onChange={onInteractionModeChange}
+        collaboration={{
+          environmentId,
+          policy: props.collaborationPolicy,
+          defaultPolicy: props.defaultCollaborationPolicy,
+          worker: props.defaultWorker,
+          plannerSwitch: props.plannerSwitch,
+          instanceEntries: providerInstanceEntries,
+          modelOptionsByInstance,
+          onPolicyChange: props.onCollaborationPolicyChange,
+        }}
+      />
 
       <>
         {restingBlockDefs.map((def, index) => {

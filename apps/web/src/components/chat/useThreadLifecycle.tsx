@@ -23,6 +23,7 @@ import {
   type EnvironmentId,
   type ScopedThreadRef,
   type ThreadId,
+  CollaborationConfirmationPolicy,
   ProviderInteractionMode,
   RuntimeMode,
 } from "@t3tools/contracts";
@@ -146,6 +147,7 @@ interface ThreadLifecycleInput {
     branch?: string;
     runtimeMode: RuntimeMode;
     interactionMode: ProviderInteractionMode;
+    collaborationPolicy?: CollaborationConfirmationPolicy | null;
   }) => Promise<AtomCommandResult<void, unknown>>;
 }
 
@@ -575,6 +577,9 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       ...(localCheckoutBranchMismatch ? { branch: localCheckoutBranchMismatch.currentBranch } : {}),
       runtimeMode,
       interactionMode: DEFAULT_INTERACTION_MODE,
+      ...(context.collaborationPolicy === undefined
+        ? {}
+        : { collaborationPolicy: context.collaborationPolicy }),
     });
     const result =
       settingsResult._tag === "Failure"

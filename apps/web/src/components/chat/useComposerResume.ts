@@ -3,6 +3,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import {
   type EnvironmentId,
+  type CollaborationConfirmationPolicy,
   type ProviderInteractionMode,
   type RunId,
   type RuntimeMode,
@@ -45,6 +46,7 @@ interface ComposerResumeInput {
     branch?: string;
     runtimeMode: RuntimeMode;
     interactionMode: ProviderInteractionMode;
+    collaborationPolicy?: CollaborationConfirmationPolicy | null;
   }) => Promise<AtomCommandResult<void, unknown>>;
   readonly clearUsageLimitsFor: ReturnType<typeof useUsageLimitsPanel>["clearFor"];
   readonly scrollToEnd: ReturnType<typeof useTimelineFollow>["scrollToEnd"];
@@ -125,6 +127,9 @@ export function useComposerResume(input: ComposerResumeInput) {
           : {}),
         runtimeMode,
         interactionMode,
+        ...(sendContext?.collaborationPolicy === undefined
+          ? {}
+          : { collaborationPolicy: sendContext.collaborationPolicy }),
       });
       if (settingsResult._tag === "Failure") return settingsResult;
       const turnResult = await startThreadTurn({

@@ -87,6 +87,18 @@ describe("searchSettings", () => {
         ).toEqual(["commit-style"]);
       }
     }
+    expect(searchSettings("default planner")[0]).toMatchObject({
+      id: "collaboration-default-planner",
+      to: "/settings/collaboration",
+    });
+    expect(searchSettings("default worker")[0]).toMatchObject({
+      id: "collaboration-default-worker",
+      to: "/settings/collaboration",
+    });
+    expect(searchSettings("default confirmation policy")[0]).toMatchObject({
+      id: "collaboration-confirmation-policy",
+      to: "/settings/collaboration",
+    });
     for (const query of ["fallback", "fallback agent", "fallback model"]) {
       expect(searchSettings(query)[0]).toMatchObject({
         id: "fallback-model",

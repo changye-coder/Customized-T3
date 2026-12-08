@@ -20,6 +20,7 @@ import { Fragment, useState, type ReactElement, type ReactNode } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
   isProviderDriverKind,
+  ProviderPlanModeVisibility,
   resolveCustomProviderIconDataUrl,
   resolveProviderInstanceEnabled,
   type ProviderInstanceConfig,
@@ -48,6 +49,7 @@ import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
 import { SecretSourceInput, type SecretSource } from "./SecretSourceInput";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { ManagedControl, ManagedNotice } from "../ManagedPolicy";
 import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
@@ -995,6 +997,18 @@ export function ProviderInstanceCard({
   const updateUsageAccess = (allowed: boolean) =>
     onUpdate({ ...instance, usageAccess: allowed ? "allowed" : "denied" });
 
+  const planModeVisibility = instance.planModeVisibility ?? "auto";
+  const planModeVisibilityLabels = {
+    auto: gt`Auto`,
+    show: gt`Always show`,
+    hide: gt({ context: "verb, hides the Plan mode button" })`Hide`,
+  };
+  const updatePlanModeVisibility = (value: ProviderPlanModeVisibility | null) => {
+    if (value === null) return;
+    const { planModeVisibility: _omit, ...rest } = instance;
+    onUpdate(value === "auto" ? rest : { ...rest, planModeVisibility: value });
+  };
+
   const updateAccentColor = (value: string) => {
     const normalized = normalizeProviderAccentColor(value);
     const { accentColor: _omit, ...rest } = instance;
@@ -1483,6 +1497,33 @@ export function ProviderInstanceCard({
               disabled={readOnly}
               onChange={updateCustomIconUrl}
             />
+          }
+        />
+        <SettingsRow
+          title={gt`Plan mode`}
+          description={
+            <>
+              {gt`Controls whether the Plan mode button appears in the composer for this provider.`}{" "}
+              {gt`For ACP agents without a native Plan mode, choosing Always show lets you use read-only planning instructions.`}
+            </>
+          }
+          control={
+            <Select<ProviderPlanModeVisibility>
+              value={planModeVisibility}
+              disabled={readOnly}
+              onValueChange={updatePlanModeVisibility}
+            >
+              <SelectTrigger size="sm" aria-label={gt`Plan mode`}>
+                <SelectValue>{planModeVisibilityLabels[planModeVisibility]}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {ProviderPlanModeVisibility.literals.map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {planModeVisibilityLabels[value]}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
           }
         />
         {readsUsage ? (

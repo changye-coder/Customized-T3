@@ -33,6 +33,7 @@ import {
   type ScopedThreadRef,
   type ThreadContextRecord,
   type ThreadId,
+  CollaborationConfirmationPolicy,
   ProviderInteractionMode,
   RuntimeMode,
 } from "@t3tools/contracts";
@@ -310,6 +311,7 @@ interface ComposerSendInput {
     branch?: string;
     runtimeMode: RuntimeMode;
     interactionMode: ProviderInteractionMode;
+    collaborationPolicy?: CollaborationConfirmationPolicy | null;
   }) => Promise<AtomCommandResult<void, unknown>>;
   /** Links a checked-out pull request to its thread; best effort, failures only logged. */
   readonly linkCheckoutPullRequest: (threadRef: ScopedThreadRef, url: string) => void;
@@ -485,6 +487,7 @@ export function useComposerSend(input: ComposerSendInput) {
       ? detachedOverride.sendContext
       : composerRef.current?.getSendContext();
     const sendInteractionMode = sendCtx?.interactionMode ?? interactionMode;
+    const sendCollaborationPolicy = sendCtx?.collaborationPolicy;
     const isCurrentRouteThread = () => currentRouteThreadKeyRef.current === routeThreadKey;
     // `/side` beats an open question and a plan follow-up, which would send the text to main.
     const sideChatCommand =
@@ -1468,6 +1471,9 @@ export function useComposerSend(input: ComposerSendInput) {
         targets: multipleTargets,
         sendSnapshot,
         interactionMode: sendInteractionMode,
+        ...(sendCollaborationPolicy == null
+          ? {}
+          : { collaborationPolicy: sendCollaborationPolicy }),
         createdAt: messageCreatedAt,
         attachmentsPromise: turnAttachmentsPromise,
         usesAttachmentUploads: turnUsesAttachmentUploads,
@@ -1553,6 +1559,9 @@ export function useComposerSend(input: ComposerSendInput) {
           : {}),
         runtimeMode,
         interactionMode: sendInteractionMode,
+        ...(sendCollaborationPolicy === undefined
+          ? {}
+          : { collaborationPolicy: sendCollaborationPolicy }),
       });
       if (settingsResult._tag === "Failure") {
         failure = settingsResult;
@@ -1607,6 +1616,9 @@ export function useComposerSend(input: ComposerSendInput) {
                       modelSelection: threadCreateModelSelection,
                       runtimeMode,
                       interactionMode: sendInteractionMode,
+                      ...(sendCollaborationPolicy == null
+                        ? {}
+                        : { collaborationPolicy: sendCollaborationPolicy }),
                       branch: activeThreadBranch,
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
