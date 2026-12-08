@@ -8221,6 +8221,7 @@
   ],
   "536d19946cd9f550": "The current titles already fit these threads.",
   "086b6cef06dbbd41": "Those titles already fit their threads.",
+  "feb5987e3b4d33e9": "Drives",
   "f49a87f1d9610d58": "Runs when a worktree thread starts, and when its folder is restored",
   "98afc858aabb8604": "Runs when a thread's worktree is removed",
   "7e8476e7306acabe": "Let this project run its worktree commands?",
@@ -12729,7 +12730,7 @@
   ],
   "7f07dbeb56cf7789": ["Could not check projects again. ", ["error"]],
   "37594e7aadec2c39": "Phone",
-  "a561dea696a57dbd": "T3 Code app for iPhone and Android",
+  "4bf02d79f64e3db7": "J3 Code app for iPhone and Android",
   "d555ef79e7e50037": "Check T3 Connect",
   "13cf23e550bff7c3": "T3 Connect is on, but the app cannot reach this computer.",
   "2a87380f9cfca8b4": "Signed in. Share this computer so the app can reach it.",
@@ -12779,7 +12780,7 @@
       }
     ]
   ],
-  "edf393ff951b533a": "Welcome to T3 Code",
+  "1874437998f6ddd6": "Welcome to J3 Code",
   "85e54785ad23f0a9": [
     "Setting up",
     " ",
@@ -12795,8 +12796,8 @@
   ],
   "216ab7514aea1d61": "Start without an agent",
   "501ce2d99da8bfd1": "Set up one agent to start.",
-  "b089e0792d542bed": [
-    "T3 Code collects pseudonymous product usage data to improve the app. To opt out, see the",
+  "5471898797fb782d": [
+    "J3 Code disables product telemetry and crash reporting by default. See the",
     " ",
     {
       "t": "a",
@@ -12830,8 +12831,8 @@
   "5986bb07a752ea3e": "Import conversations from Antigravity IDE and CLI into T3 projects.",
   "fef0920fd8ea7842": "Import Antigravity",
   "53d6f3510e1d2505": "Bring in your projects",
-  "01c6bbc1f4d6794d": [
-    "T3 Code can read your ",
+  "cc1271167fd4eadf": [
+    "J3 Code can read your ",
     {
       "i": 1,
       "v": "v"
@@ -12856,7 +12857,7 @@
     },
     " history"
   ],
-  "0070a15f6b693068": "Use T3 Code on your phone",
+  "7fd62806316fb813": "Use J3 Code on your phone",
   "37c66042ce1906da": "Scan with your phone to get the app.",
   "1b4364ef89b07f35": "Could not check T3 Connect.",
   "7b10d40dd15938e5": "Your phone can reach this computer. Sign in to the app with the same account.",
@@ -15284,6 +15285,9 @@
   "f127c8501fcc93c3": "e.g. Work",
   "92dc35c84197a455": "Accent color",
   "a32bedfa7112003e": "Optional marker shown in the picker.",
+  "b647f53a6b1b9128": "Icon",
+  "614d76873eaf15ff": "Optional custom image. On Windows, .exe icons are extracted automatically when unset.",
+  "84b24c12b94823b9": "Optional custom image shown in the picker and sidebar.",
   "a48b34d1adb829b6": "Adding...",
   "90678cefd1e1704a": "Continue to sign-in",
   "8e7ed4a9fd24edb6": "Add instance",
@@ -17682,6 +17686,11 @@
   "87a02e918f260b79": "Could not open the provider link.",
   "1dc7d71048455fa8": "Could not load the sign-in terminal. Cancel and retry sign-in.",
   "1ee0928d28ec4af2": "Provider sign-in terminal",
+  "e74cad421833a89a": "Could not read image.",
+  "3535acf4ae71b340": "Could not set custom icon",
+  "918a19298ead847a": "Change icon",
+  "e674750982254ebe": "Upload icon",
+  "6d49999f19231b80": "Reset",
   "c47139011d99f0e2": "Updating",
   "3cc17a9a8be985ae": ["Install ", ["version"]],
   "a4678daede86a9b0": "Reinstall",
@@ -18867,9 +18876,9 @@
   ],
   "f21837892a7c1322": "See your agents, import projects, and set up your phone.",
   "4caaafb5bd6e5556": "Legal",
-  "3f03f3e80b3c8c28": "How we handle your data, including the pseudonymous product usage data T3 Code collects.",
+  "15320bf1aeb449da": "How we handle your data. J3 Code disables product telemetry by default.",
   "839480a750be0623": ["How we handle your data. ", ["telemetryOff"]],
-  "54519fa37a8ba2b2": "Notices for dependencies, assets, and optional tools used by T3 Code.",
+  "f7fe884827cc597b": "Notices for dependencies, assets, and optional tools used by J3 Code.",
   "e39a57514be028e9": "Review",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
@@ -19360,7 +19369,6 @@
   "d2bbafbd1f0b3c3f": "Customize",
   "d09966287c279086": "Sidebar thread rows",
   "7d30d1a52baa9b9e": "Choose what each thread row shows, and where.",
-  "6d49999f19231b80": "Reset",
   "5a0b65cefe9ba43f": "Layout · drag items to move them",
   "7a867ef413c4517b": "Spacer",
   "0f7bd4a3bc5eb8e5": "A thread's status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line.",

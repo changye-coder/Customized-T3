@@ -1153,6 +1153,43 @@ function FolderBrowser(props: {
       ) : (
         <ErrorBanner message={browseState.error} />
       )}
+      {browseState.data?.drives && browseState.data.drives.length > 0 ? (
+        <View className="mb-2 flex-row flex-wrap gap-1.5">
+          {browseState.data.drives.map((drive) => {
+            const activeDriveMatch = /^([a-zA-Z]):/.exec(
+              (browseState.data?.parentPath ?? browsePath.directoryPath).trim(),
+            );
+            const isActive =
+              activeDriveMatch?.[1] !== undefined &&
+              `${activeDriveMatch[1].toUpperCase()}:\\` === drive.toUpperCase();
+            return (
+              <Pressable
+                key={drive}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isActive }}
+                className={cn(
+                  "rounded-md border px-2.5 py-1",
+                  isActive
+                    ? "border-accent bg-surface-elevated"
+                    : "border-border-subtle bg-surface",
+                )}
+                onPress={() => {
+                  void props.navigateToBrowsePath({ browseDirectoryPath: drive });
+                }}
+              >
+                <Text
+                  className={cn(
+                    "font-mono text-xs",
+                    isActive ? "font-semibold text-foreground" : "text-foreground-muted",
+                  )}
+                >
+                  {drive}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
       <ListSection>
         {fileAccess.isPending || (browseState.isPending && browseState.data === null) ? (
           <View className="items-center py-5">

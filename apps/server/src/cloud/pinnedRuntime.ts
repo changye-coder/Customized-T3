@@ -12,6 +12,7 @@ import * as Stream from "effect/Stream";
 import * as Semaphore from "effect/Semaphore";
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
 
+import { retryWindowsRenameLock } from "@t3tools/shared/atomicWrite";
 import {
   CLI_RELEASE_CHECKSUMS_FILE,
   cliArchiveFileName,
@@ -597,6 +598,7 @@ const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(
         ),
       );
     const published = yield* fs.rename(stagingDir, paths.versionDir).pipe(
+      retryWindowsRenameLock(input.platform),
       Effect.as(true),
       Effect.catch((cause) =>
         Effect.all([
@@ -1054,7 +1056,7 @@ const selectUnusedRuntimes = Effect.fn("cloud.pinned_runtime.select_unused")(fun
     // Renaming first means an interrupted removal never leaves a partial tree that still carries
     // its sentinel and would pass for a complete install.
     yield* fs.remove(target, { recursive: true, force: true }).pipe(
-      Effect.andThen(fs.rename(versionDir, target)),
+      Effect.andThen(fs.rename(versionDir, target).pipe(retryWindowsRenameLock(platform))),
       Effect.andThen(Effect.sync(() => pruned.add(target))),
       Effect.catch((cause) =>
         Effect.logWarning("Could not remove an unused t3 runtime.", { version, cause }),

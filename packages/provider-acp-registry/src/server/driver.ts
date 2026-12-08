@@ -1,6 +1,7 @@
 import {
   officialAcpRegistryIconUrlForAgentId,
   ProviderDriverKind,
+  resolveCustomProviderIconDataUrl,
   resolveOfficialAcpRegistryIconUrl,
   type AcpRegistryOperationError,
   type AcpRegistryProbeModel,
@@ -278,6 +279,7 @@ function baseSnapshot(
     readonly status: ServerProvider["status"];
     readonly auth: ServerProvider["auth"];
     readonly documentationUrl?: string;
+    readonly localIconUrl?: string;
     readonly message?: string;
     readonly probe?: AcpRegistryConfigurationProbeResult;
     readonly probeError?: AcpRegistryOperationError;
@@ -285,7 +287,7 @@ function baseSnapshot(
 ): ServerProvider {
   const iconUrl =
     input.settings.source === "local"
-      ? null
+      ? resolveCustomProviderIconDataUrl(input.localIconUrl)
       : (resolveOfficialAcpRegistryIconUrl(input.probe?.probe.icon) ??
         officialAcpRegistryIconUrlForAgentId(input.settings.agentId));
   return {
@@ -470,6 +472,9 @@ export function buildCheckedAcpRegistrySnapshot(
     ...input,
     ...(input.inspection.status === "ready" && input.inspection.documentationUrl
       ? { documentationUrl: input.inspection.documentationUrl }
+      : {}),
+    ...(input.inspection.status === "ready" && input.inspection.iconUrl
+      ? { localIconUrl: input.inspection.iconUrl }
       : {}),
     installed: readiness.installed,
     version:
