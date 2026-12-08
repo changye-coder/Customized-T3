@@ -353,6 +353,27 @@ afterEach(() => {
 });
 
 describe("queued task operation access", () => {
+  it("clears the thread's policy override before dispatching a collaborative follow-up", async () => {
+    setOperateGrant("secondary", true);
+    appAtomRegistry.set(state.threadShells, [
+      { ...state.thread, interactionMode: "collaborate", collaborationPolicy: "autonomous" },
+    ]);
+    await state.manager.enqueue(
+      message({ interactionMode: "collaborate", collaborationPolicy: null }),
+    );
+    await runDrain();
+
+    expect(state.interaction.mock.calls[0]?.[0].input).toMatchObject({
+      interactionMode: "collaborate",
+      collaborationPolicy: null,
+    });
+    expect(state.start.mock.calls[0]?.[0].input).toMatchObject({ interactionMode: "collaborate" });
+    expect(state.interaction.mock.invocationCallOrder[0]).toBeLessThan(
+      state.start.mock.invocationCallOrder[0]!,
+    );
+    expect(remaining()).toEqual([]);
+  });
+
   it("parks a connected read-only target, then delivers its unchanged queue after a grant", async () => {
     const queued = message();
     await state.manager.enqueue(queued);

@@ -183,6 +183,9 @@ export function pendingThreadCreationShell(
     modelSelection: message.modelSelection,
     runtimeMode: message.runtimeMode ?? DEFAULT_RUNTIME_MODE,
     interactionMode: message.interactionMode ?? DEFAULT_PROVIDER_INTERACTION_MODE,
+    ...(message.collaborationPolicy == null
+      ? {}
+      : { collaborationPolicy: message.collaborationPolicy }),
     branch: creation.branch,
     pullRequests: [],
     worktreePath: creation.workspaceMode === "worktree" ? null : creation.worktreePath,

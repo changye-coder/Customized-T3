@@ -85,6 +85,7 @@ import {
 } from "../../components/ComposerToolbar";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import { ComposerModelControl } from "../../components/ComposerModelControl";
+import { ThreadInteractionModeControl } from "./ThreadInteractionModeControl";
 import {
   composerStripAttachments,
   type DraftComposerFileAttachment,
@@ -630,8 +631,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const lockedProviderInstanceId = props.canSwitchProvider
     ? undefined
     : currentModelSelection.instanceId;
+  const workspaceConfig = serverConfigForCwd(props.serverConfig, props.projectCwd);
   const modelOptions = buildModelOptions(
-    serverConfigForCwd(props.serverConfig, props.projectCwd),
+    workspaceConfig,
     currentModelSelection,
     lockedProviderInstanceId,
     props.selectedThread.projectId,
@@ -1070,6 +1072,17 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 >
                   {compactControl}
                   {modelControl}
+                  <ThreadInteractionModeControl
+                    thread={props.selectedThread}
+                    serverConfig={workspaceConfig}
+                    draftKey={composerDraftKey}
+                    isDraft={props.isDraft === true}
+                    supportsPlanMode={selectedProviderStatus?.showInteractionModeToggle === true}
+                    canSwitchProvider={props.canSwitchProvider}
+                    disabled={isSubmissionLocked || queuedEdit !== null || operateDenied}
+                    iconOnly={!compactEditor.isExpanded}
+                    size={usesLargeControls ? "large" : "regular"}
+                  />
                 </Animated.View>
                 <ComposerDictationStartAction
                   ref={dictationStartRef}

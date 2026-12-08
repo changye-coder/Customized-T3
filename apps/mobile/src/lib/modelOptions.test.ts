@@ -22,8 +22,47 @@ import {
   type ModelOption,
 } from "./modelOptions";
 import { groupModelsBySubProvider } from "@t3tools/client-runtime/providerSubProviders";
+import { collaborationPlannerForModeChange } from "./threadInteractionMode";
 
 describe("mobile model options", () => {
+  it("selects the environment planner with its options only when entering collaboration before a thread starts", () => {
+    const planner = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-test",
+      options: [{ id: "reasoningEffort", value: "high" }],
+    };
+    const provider = {
+      instanceId: planner.instanceId,
+      driver: "codex",
+      enabled: true,
+      installed: true,
+      auth: { status: "authenticated" },
+      models: [{ slug: planner.model, name: "GPT Test", isCustom: false, capabilities: null }],
+    } as const;
+    const config = {
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        collaboration: { ...DEFAULT_SERVER_SETTINGS.collaboration, defaultPlanner: planner },
+      },
+      providers: [provider],
+    } as unknown as ServerConfig;
+    const input = {
+      config,
+      projectId: ProjectId.make("project"),
+      previousMode: "default",
+      mode: "collaborate",
+      hasStarted: false,
+    } as const;
+
+    expect(collaborationPlannerForModeChange(input)).toEqual(planner);
+    expect(collaborationPlannerForModeChange({ ...input, hasStarted: true })).toBeNull();
+    expect(collaborationPlannerForModeChange({ ...input, previousMode: "collaborate" })).toBeNull();
+    expect(collaborationPlannerForModeChange({ ...input, mode: "plan" })).toBeNull();
+    expect(
+      collaborationPlannerForModeChange({ ...input, config: { ...config, providers: [] } }),
+    ).toBeNull();
+  });
+
   it("distinguishes same-name OpenCode models without changing their routing", () => {
     const sources = [
       { id: "anthropic", label: "Anthropic" },

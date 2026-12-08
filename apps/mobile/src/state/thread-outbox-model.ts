@@ -9,7 +9,7 @@ import type { EnvironmentShellStatus } from "@t3tools/client-runtime/state/shell
 import type { ThreadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import {
   CommandId,
-  DEFAULT_PROVIDER_INTERACTION_MODE,
+  CollaborationConfirmationPolicy,
   EnvironmentId,
   IsoDateTime,
   MessageId,
@@ -19,6 +19,7 @@ import {
   ProviderInteractionMode,
   RuntimeMode,
   ThreadId,
+  type CollaborationConfirmationPolicy as CollaborationConfirmationPolicyType,
   type ModelSelection as ModelSelectionType,
   type ProjectId as ProjectIdType,
   type ProviderInteractionMode as ProviderInteractionModeType,
@@ -29,6 +30,7 @@ import {
 import * as Schema from "effect/Schema";
 
 import { DraftComposerAttachmentSchema } from "../lib/composer-image-schema";
+import { resolveProviderInteractionMode } from "../lib/threadInteractionMode";
 import { withImplicitFastModeSelection } from "../lib/providerOptions";
 import type { ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
 import type { DraftComposerAttachment } from "../lib/composerImages";
@@ -67,6 +69,7 @@ export const QueuedThreadMessageSchema = Schema.Struct({
   freshContext: Schema.optional(Schema.Boolean),
   runtimeMode: Schema.optional(RuntimeMode),
   interactionMode: Schema.optional(ProviderInteractionMode),
+  collaborationPolicy: Schema.optional(Schema.NullOr(CollaborationConfirmationPolicy)),
   creation: Schema.optional(QueuedThreadCreationSchema),
   createdAt: IsoDateTime,
 });
@@ -101,6 +104,7 @@ export interface QueuedThreadMessage {
   readonly modelSelection?: ModelSelectionType;
   readonly runtimeMode?: RuntimeModeType;
   readonly interactionMode?: ProviderInteractionModeType;
+  readonly collaborationPolicy?: CollaborationConfirmationPolicyType | null;
   /** Captured at enqueue because draining may occur long after the tap. */
   readonly dispatchMode?: ComposerDispatchMode;
   /** Sends "When you return"'s `/compact` ahead of the message, which queues behind it. */
@@ -115,16 +119,6 @@ export interface ThreadSettingsSnapshot {
   readonly modelSelection: ModelSelectionType;
   readonly runtimeMode: RuntimeModeType;
   readonly interactionMode: ProviderInteractionModeType;
-}
-
-// Providers without a Build/Plan toggle always run in build mode.
-function resolveProviderInteractionMode(
-  provider: Pick<ServerProvider, "showInteractionModeToggle"> | undefined,
-  interactionMode: ProviderInteractionModeType,
-): ProviderInteractionModeType {
-  return provider?.showInteractionModeToggle === false
-    ? DEFAULT_PROVIDER_INTERACTION_MODE
-    : interactionMode;
 }
 
 export function resolveQueuedThreadSettings(

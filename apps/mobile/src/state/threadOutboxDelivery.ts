@@ -38,6 +38,7 @@ import { m } from "../i18n/messages";
 import { createDebugLogger } from "../lib/debugLog";
 import type { DraftComposerAttachment } from "../lib/composerImages";
 import { scopedThreadKey } from "../lib/scopedEntities";
+import { threadInteractionModeChange } from "../lib/threadInteractionMode";
 import { buildProjectThreadStartTurnInput } from "../lib/projectThreadStartTurn";
 import { serializeComposerMessageForServer, uploadedComposerContext } from "../lib/composerContext";
 import { prepareTurnAttachments } from "../lib/attachmentUpload";
@@ -428,6 +429,9 @@ export const recoverEditedCreationAfterDelivery = Effect.fn("ThreadOutbox.recove
         ...(kept.modelSelection !== undefined ? { modelSelection: kept.modelSelection } : {}),
         ...(kept.runtimeMode !== undefined ? { runtimeMode: kept.runtimeMode } : {}),
         ...(kept.interactionMode !== undefined ? { interactionMode: kept.interactionMode } : {}),
+        ...(kept.collaborationPolicy === undefined
+          ? {}
+          : { collaborationPolicy: kept.collaborationPolicy }),
       });
       // Flush before removal: append only schedules persistence, leaving the queue as the sole durable copy.
       yield* storage("flush-drafts", kept.messageId, () => flushComposerDrafts());
@@ -536,6 +540,9 @@ export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejec
         ...(queuedMessage.interactionMode
           ? { interactionMode: queuedMessage.interactionMode }
           : {}),
+        ...(queuedMessage.collaborationPolicy === undefined
+          ? {}
+          : { collaborationPolicy: queuedMessage.collaborationPolicy }),
         ...(queuedMessage.freshContext ? { freshContext: true } : {}),
         ...(queuedMessage.creation
           ? {
@@ -907,14 +914,19 @@ export function createThreadOutboxDelivery(): {
       }
     }
 
-    if (settings.interactionMode !== thread.interactionMode) {
+    const modeChange = threadInteractionModeChange(
+      thread,
+      settings.interactionMode,
+      queuedMessage.collaborationPolicy,
+    );
+    if (modeChange) {
       if (!hasAccess()) return;
       const interactionResult = yield* deliveryCommand(threadEnvironment.setInteractionMode, {
         environmentId: queuedMessage.environmentId,
         input: {
           commandId: settingsCommandId(queuedMessage, "interaction-mode"),
           threadId: queuedMessage.threadId,
-          interactionMode: settings.interactionMode,
+          ...modeChange,
           createdAt: queuedMessage.createdAt,
         },
       });
@@ -1205,6 +1217,7 @@ export function createThreadOutboxDelivery(): {
         modelSelection: sendSettings.modelSelection,
         runtimeMode: sendSettings.runtimeMode,
         interactionMode: sendSettings.interactionMode,
+        collaborationPolicy: queuedMessage.collaborationPolicy,
         workspaceMode: workspace.workspaceMode,
         branch: workspace.branch,
         worktreePath: workspace.worktreePath,
