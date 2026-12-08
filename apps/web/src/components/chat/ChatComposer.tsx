@@ -36,6 +36,7 @@ import type {
   EnvironmentId,
   ModelSelection,
   ProjectId,
+  CollaborationConfirmationPolicy,
   ProviderInteractionMode,
   PreviewAnnotationPayload,
   ThreadContextRecord,
@@ -279,6 +280,8 @@ import { closeOpenPopups } from "../ui/open-popups";
 import { Spinner } from "../ui/spinner";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { hasProviderSetup } from "./ProviderStatusBanner";
+import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { isProviderInstancePickerReady } from "../../providerInstances";
 import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import {
@@ -403,6 +406,7 @@ export interface ChatComposerHandle {
   getSendContext: () => {
     answeringPendingUserInput: boolean;
     interactionMode: ProviderInteractionMode;
+    collaborationPolicy?: CollaborationConfirmationPolicy | null;
     prompt: string;
     images: ComposerImageAttachment[];
     files: ComposerFileAttachment[];
@@ -718,12 +722,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerDraft = useComposerThreadDraft(composerDraftTarget);
   const interactionMode =
     composerDraft.interactionMode ?? activeThread?.interactionMode ?? DEFAULT_INTERACTION_MODE;
-  const setComposerDraftInteractionMode = useComposerDraftStore(
-    (store) => store.setInteractionMode,
-  );
-  const handleInteractionModeChange = useStableCallback((mode: ProviderInteractionMode) =>
-    setComposerDraftInteractionMode(composerDraftTarget, mode),
-  );
+  const collaborationPolicy = composerDraft.collaborationPolicy;
+  const threadCollaborationPolicy =
+    collaborationPolicy === undefined
+      ? (activeThread?.collaborationPolicy ?? null)
+      : collaborationPolicy;
   const composerDraftTargetKeyRef = useRef("");
   const committedComposerDraftTargetRef = useRef(composerDraftTarget);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the committed draft target to refs read by async handlers
@@ -1154,6 +1157,62 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ),
     );
   }
+
+  const defaultPlanner = settings.collaboration.defaultPlanner;
+  const plannerEntry = defaultPlanner
+    ? providerInstanceEntries.find((entry) => entry.instanceId === defaultPlanner.instanceId)
+    : undefined;
+  const plannerOption = defaultPlanner
+    ? modelOptionsByInstance
+        .get(defaultPlanner.instanceId)
+        ?.find((model) => model.slug === defaultPlanner.model)
+    : undefined;
+  const availablePlanner =
+    defaultPlanner &&
+    plannerEntry &&
+    isProviderInstancePickerReady(plannerEntry) &&
+    plannerOption &&
+    !plannerOption.isUnavailable &&
+    !plannerEntry.snapshot.subProviders?.some(
+      (subProvider) =>
+        subProvider.name === plannerOption.subProvider &&
+        subProvider.unavailableReason !== undefined,
+    ) &&
+    (lockedProvider === null || lockedProvider === plannerEntry.driverKind) &&
+    (lockedContinuationGroupKey === null ||
+      plannerEntry.continuationGroupKey === undefined ||
+      lockedContinuationGroupKey === plannerEntry.continuationGroupKey) &&
+    !getModelDisabledReason(plannerEntry.instanceId, plannerOption.slug)
+      ? defaultPlanner
+      : null;
+  const hasStartedThread = threadHasStarted(activeThread);
+
+  function applyCollaborationPlanner() {
+    if (!availablePlanner) return;
+    useComposerDraftStore.getState().setModelSelection(composerDraftTarget, availablePlanner, {
+      explicit: true,
+    });
+    void applyThreadModelPick(composerDraftTarget);
+  }
+  function handleInteractionModeChange(mode: ProviderInteractionMode) {
+    if (mode === interactionMode) return;
+    useComposerDraftStore.getState().setInteractionMode(composerDraftTarget, mode);
+    if (mode === "collaborate" && !hasStartedThread) {
+      applyCollaborationPlanner();
+    }
+  }
+  const handleInteractionModeChangeStable = useStableCallback(handleInteractionModeChange);
+  const applyCollaborationPlannerStable = useStableCallback(applyCollaborationPlanner);
+  const handleCollaborationPolicyChange = useStableCallback(
+    (policy: CollaborationConfirmationPolicy | null) => {
+      useComposerDraftStore
+        .getState()
+        .setCollaborationPolicy(
+          composerDraftTarget,
+          policy ?? (activeThread?.collaborationPolicy === undefined ? undefined : null),
+        );
+    },
+  );
 
   const selectedModelForPickerWithCustomFallback = (() => {
     const currentOptions = modelOptionsByInstance.get(selectedInstanceId) ?? [];
@@ -2919,9 +2978,25 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         selectedInstanceId={selectedInstanceId}
         selectedModel={selectedModel}
         selectedProviderModels={selectedProviderModels}
-        showInteractionModeToggle={selectedProviderStatus?.showInteractionModeToggle === true}
+        supportsPlanMode={selectedProviderStatus?.showInteractionModeToggle === true}
         interactionMode={interactionMode}
-        onInteractionModeChange={handleInteractionModeChange}
+        onInteractionModeChange={handleInteractionModeChangeStable}
+        collaborationPolicy={threadCollaborationPolicy}
+        defaultCollaborationPolicy={settings.collaboration.confirmationPolicy}
+        defaultWorker={settings.collaboration.defaultWorker?.modelSelection ?? null}
+        plannerSwitch={
+          routeKind === "server" &&
+          hasStartedThread &&
+          availablePlanner &&
+          !modelSelectionsEqual(availablePlanner, selectedModelSelection) &&
+          plannerOption
+            ? {
+                name: plannerOption.shortName ?? plannerOption.name,
+                onSelect: applyCollaborationPlannerStable,
+              }
+            : null
+        }
+        onCollaborationPolicyChange={handleCollaborationPolicyChange}
         composerModelOptions={composerModelOptions}
         reportedModelSelection={reportedModelSelection}
         promptUltrathink={promptUltrathink}
@@ -3824,6 +3899,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       getSendContext: () => ({
         answeringPendingUserInput: activePendingProgress !== null,
         interactionMode,
+        ...(collaborationPolicy === undefined ? {} : { collaborationPolicy }),
         shownPendingApprovalIds: pendingApprovals
           .map((approval) => approval.requestId)
           .filter((requestId) => !heldRequestIds.has(requestId)),
@@ -3918,6 +3994,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       noProviderAvailable,
       providerSendBlockReason,
       selectedPromptEffort,
+      interactionMode,
+      collaborationPolicy,
       selectedProvider,
       selectedProviderModels,
       compactThreadContextStable,

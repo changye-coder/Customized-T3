@@ -1,4 +1,6 @@
 import {
+  EnvironmentId,
+  type CollaborationConfirmationPolicy,
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderInteractionMode,
@@ -9,6 +11,7 @@ import { createModelCapabilities } from "@t3tools/shared/model";
 import { useState } from "react";
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import "~/index.css";
 
 import { render } from "../../../test/render";
 import { ComposerEffortColumn, describeComposerEffort } from "./ComposerModelEffort";
@@ -91,11 +94,49 @@ function Column() {
 
 function InteractionModeControl() {
   const [mode, setMode] = useState<ProviderInteractionMode>("default");
-  return <ComposerInteractionModeControl interactionMode={mode} size="sm" onChange={setMode} />;
+  const [policy, setPolicy] = useState<CollaborationConfirmationPolicy | null>(null);
+  const [plannerSwitched, setPlannerSwitched] = useState(false);
+  const worker = {
+    instanceId: ProviderInstanceId.make("worker"),
+    model: "gpt-6.2-sol",
+    options: [{ id: "reasoningEffort", value: "high" }],
+  };
+  return (
+    <ComposerInteractionModeControl
+      interactionMode={mode}
+      supportsPlanMode
+      size="sm"
+      onChange={setMode}
+      collaboration={{
+        environmentId: EnvironmentId.make("test-host"),
+        policy,
+        defaultPolicy: "adaptive",
+        worker: plannerSwitched ? null : worker,
+        instanceEntries: [],
+        modelOptionsByInstance: new Map([
+          [
+            worker.instanceId,
+            [{ slug: worker.model, name: "GPT-6.2 Sol", shortName: "6.2 Sol", isCustom: false }],
+          ],
+        ]),
+        plannerSwitch: plannerSwitched
+          ? null
+          : {
+              name: "4 Neon",
+              onSelect: () => setPlannerSwitched(true),
+            },
+        onPolicyChange: setPolicy,
+      }}
+    />
+  );
 }
 
-it("switches explicitly between Build and Plan modes", async () => {
-  await using screen = await render(<InteractionModeControl />, { router: false });
+it("switches modes and edits a collaboration override from the active segment", async () => {
+  await using screen = await render(
+    <div className="@container/composer-surface fixed bottom-12 start-12 w-80">
+      <InteractionModeControl />
+    </div>,
+  );
   const build = screen.getByRole("button", { name: "Build mode" });
   const plan = screen.getByRole("button", { name: "Plan mode" });
   await expect.element(build).toHaveAttribute("aria-pressed", "true");
@@ -109,9 +150,56 @@ it("switches explicitly between Build and Plan modes", async () => {
   await expect.element(plan).toHaveClass(/border-primary\/35/);
   await expect.element(plan).toHaveClass(/bg-primary\/12/);
   await expect.element(build).toHaveClass(/text-muted-foreground/);
+  const collaborate = screen.getByRole("button", { name: "Collaborate mode" });
+  const description = page.getByText("The coordinator delegates work to subagents.");
+  const configureHint = page.getByText(
+    "Click to configure confirmation policy and default worker.",
+  );
+  expect(collaborate.element().querySelector(".lucide-chevron-up")).toBeNull();
+  await userEvent.hover(collaborate);
+  await expect.element(description).toBeVisible();
+  await userEvent.click(collaborate);
+  await expect.element(collaborate).toHaveAttribute("aria-pressed", "true");
+  await expect.element(plan).toHaveAttribute("aria-pressed", "false");
+  const popup = page.getByRole("dialog", { name: "Confirmation policy" });
+  await expect.element(popup).not.toBeInTheDocument();
+  await expect.element(collaborate).toHaveFocus();
+  const chevron = collaborate.element().querySelector(".lucide-chevron-up");
+  expect(chevron).toBeVisible();
+  await userEvent.unhover(collaborate);
+  await userEvent.hover(collaborate);
+  await expect.element(configureHint).toBeVisible();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(popup).toBeVisible();
+  await expect.element(configureHint).not.toBeInTheDocument();
+  expect(chevron).toHaveStyle({ rotate: "180deg" });
+  const inherited = popup.getByRole("radio", { name: "Use environment default (Adaptive)" });
+  const autonomous = popup.getByRole("radio", { name: "Autonomous" });
+  await expect.element(inherited).toBeChecked();
+  await userEvent.click(autonomous);
+  await expect.element(autonomous).toBeChecked();
+  await userEvent.click(inherited);
+  await expect.element(inherited).toBeChecked();
+  await expect.element(popup.getByText("6.2 Sol")).toBeVisible();
+  await expect.element(popup.getByText("high", { exact: true })).toBeVisible();
+  await expect
+    .element(popup.getByRole("link", { name: "Collaboration settings" }))
+    .toHaveAttribute("href", "/settings/collaboration?machine=test-host");
+  await userEvent.click(popup.getByRole("button", { name: "Switch to 4 Neon" }));
+  await expect.element(popup).not.toBeInTheDocument();
+  expect(chevron).toHaveStyle({ rotate: "none" });
+  await userEvent.click(collaborate);
+  await expect
+    .element(popup.getByRole("link", { name: "Configure a default worker" }))
+    .toBeVisible();
+  await expect
+    .element(popup.getByRole("button", { name: "Switch to 4 Neon" }))
+    .not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(popup).not.toBeInTheDocument();
   await userEvent.click(build);
   await expect.element(build).toHaveAttribute("aria-pressed", "true");
-  await expect.element(plan).toHaveAttribute("aria-pressed", "false");
+  expect(collaborate.element().querySelector(".lucide-chevron-up")).toBeNull();
 });
 
 it("draws an agent's reasoning as bars and keeps its mode out of the levels", async () => {

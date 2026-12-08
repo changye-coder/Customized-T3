@@ -709,6 +709,34 @@ describe("composerDraftStore terminal contexts", () => {
     expect(draft?.terminalContexts.map((context) => context.id)).toEqual(["ctx-2", "ctx-1"]);
   });
 
+  it("persists and clears collaboration overrides independently of composer content", () => {
+    const threadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
+    const store = useComposerDraftStore.getState();
+    const key = scopedThreadKey(threadRef);
+    const merge = useComposerDraftStore.persist.getOptions().merge!;
+    const roundTrip = () =>
+      merge(
+        partializeComposerDraftStoreState(useComposerDraftStore.getState()),
+        useComposerDraftStore.getInitialState(),
+      ).draftsByThreadKey[key];
+
+    store.setInteractionMode(threadRef, "collaborate");
+    store.setCollaborationPolicy(threadRef, "confirm");
+    store.setPrompt(threadRef, "Hello");
+    store.clearComposerContent(threadRef);
+    expect(roundTrip()).toMatchObject({
+      interactionMode: "collaborate",
+      collaborationPolicy: "confirm",
+      prompt: "",
+    });
+
+    store.setCollaborationPolicy(threadRef, null);
+    expect(roundTrip()?.collaborationPolicy).toBeNull();
+
+    store.setCollaborationPolicy(threadRef, undefined);
+    expect(roundTrip()?.collaborationPolicy).toBeUndefined();
+  });
+
   it("sanitizes malformed persisted drafts during merge", () => {
     const persistApi = useComposerDraftStore.persist as unknown as {
       getOptions: () => {
@@ -726,6 +754,7 @@ describe("composerDraftStore terminal contexts", () => {
             attachments: "not-an-array",
             terminalContexts: "not-an-array",
             provider: "bogus-provider",
+            collaborationPolicy: "bogus-policy",
             modelOptions: "not-an-object",
           },
         },
