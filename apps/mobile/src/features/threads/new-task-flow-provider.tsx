@@ -18,6 +18,8 @@ import type {
 import {
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
+  type CollaborationConfirmationPolicy,
+  type ProviderInteractionMode,
   MessageId,
   repositoryGroupingKeyOf,
   ThreadId,
@@ -179,6 +181,8 @@ type NewTaskFlowContextValue = {
   readonly availableBranches: ReadonlyArray<VcsRef>;
   readonly currentCheckoutBranchName: string | null;
   readonly runtimeMode: RuntimeMode;
+  readonly interactionMode: ProviderInteractionMode;
+  readonly collaborationPolicy: CollaborationConfirmationPolicy | null;
   readonly expandedProvider: string | null;
   readonly environments: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
@@ -838,7 +842,10 @@ export function NewTaskFlowProvider(
         defaultRuntimeMode,
         managedPolicy,
       ),
-      interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+      interactionMode: draft.interactionMode ?? DEFAULT_PROVIDER_INTERACTION_MODE,
+      ...(draft.collaborationPolicy === undefined
+        ? {}
+        : { collaborationPolicy: draft.collaborationPolicy }),
       creation: {
         projectId: selectedProject.id,
         projectTitle: selectedProject.title,
@@ -973,6 +980,8 @@ export function NewTaskFlowProvider(
     modelOptions,
     selectedModel,
     selectedModelOption,
+    interactionMode: selectedProjectDraft.interactionMode ?? DEFAULT_PROVIDER_INTERACTION_MODE,
+    collaborationPolicy: selectedProjectDraft.collaborationPolicy ?? null,
     selectedProviderStatus,
     providerGroups,
     setProject,

@@ -6,6 +6,7 @@ import type {
 } from "@t3tools/client-runtime/operations";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import type {
+  CollaborationConfirmationPolicy,
   EnvironmentId,
   MessageId,
   ModelSelection,
@@ -14,6 +15,8 @@ import type {
   RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
+
+import { threadInteractionModeChange } from "../../lib/threadInteractionMode";
 
 type Command<Input, E> = (request: {
   readonly environmentId: EnvironmentId;
@@ -27,11 +30,13 @@ export async function resumeThread<E>(input: {
     readonly id: ThreadId;
     readonly runtimeMode: RuntimeMode;
     readonly interactionMode: ProviderInteractionMode;
+    readonly collaborationPolicy?: CollaborationConfirmationPolicy;
   };
   readonly resumableRunId: RunId | null;
   readonly queueHeld: boolean;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
+  readonly collaborationPolicy?: CollaborationConfirmationPolicy | null;
   readonly modelSelection: ModelSelection | null;
   readonly messageId: MessageId;
   readonly createdAt: string;
@@ -52,10 +57,15 @@ export async function resumeThread<E>(input: {
       });
       if (saved._tag === "Failure") return saved;
     }
-    if (interactionMode !== thread.interactionMode) {
+    const modeChange = threadInteractionModeChange(
+      thread,
+      interactionMode,
+      input.collaborationPolicy,
+    );
+    if (modeChange) {
       const saved = await input.setInteractionMode({
         environmentId,
-        input: { threadId: thread.id, interactionMode, createdAt },
+        input: { threadId: thread.id, ...modeChange, createdAt },
       });
       if (saved._tag === "Failure") return saved;
     }

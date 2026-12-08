@@ -444,6 +444,26 @@ function modelReconciliationHarness(
 }
 
 describe("mobile composer drafts", () => {
+  it("keeps collaboration mode and an explicit inherit choice after restarting", async () => {
+    await waitForComposerDraftsLoaded();
+    const key = "environment-1:collaboration";
+    updateComposerDraftSettings(key, {
+      interactionMode: "collaborate",
+      collaborationPolicy: "adaptive",
+    });
+    updateComposerDraftSettings(key, { collaborationPolicy: null });
+    await flushComposerDrafts();
+
+    const reloaded = decodePersistedComposerState(JSON.parse(composerDraftFileMocks.getDocument()));
+    expect(reloaded.drafts[key]).toMatchObject({
+      interactionMode: "collaborate",
+      collaborationPolicy: null,
+    });
+    expect(
+      clearComposerDraftContentState(reloaded.drafts, key, { clearInteractionSettings: true })[key],
+    ).toBeUndefined();
+  });
+
   it.each([false, true])(
     "restores visible file chips from legacy drafts (archived: %s)",
     async (archived) => {

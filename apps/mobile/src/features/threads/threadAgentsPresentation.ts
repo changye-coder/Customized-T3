@@ -38,6 +38,7 @@ export function orderAgentsSheetRows<T extends Pick<OrchestrationV2Subagent, "st
 
 export interface SubagentRowPresentation {
   readonly title: string;
+  readonly specialty: string | null;
   readonly detail: string | null;
   readonly statusLabel: string;
   readonly tone: SubagentRowTone;
@@ -128,7 +129,14 @@ function rowStatusLabel(
 export function resolveSubagentRowPresentation(
   subagent: Pick<
     OrchestrationV2Subagent,
-    "title" | "prompt" | "status" | "progress" | "result" | "childThreadId" | "remoteChild"
+    | "title"
+    | "specialty"
+    | "prompt"
+    | "status"
+    | "progress"
+    | "result"
+    | "childThreadId"
+    | "remoteChild"
   >,
   canOpenRemote = false,
   resolve: MessageResolver = m,
@@ -136,6 +144,7 @@ export function resolveSubagentRowPresentation(
   const live = isActiveSubagentStatus(subagent.status);
   return {
     title: rowTitle(subagent, resolve),
+    specialty: subagent.specialty ?? null,
     detail: subagentDetailPreview(subagent),
     statusLabel: rowStatusLabel(subagent.status, resolve),
     tone: rowTone(subagent.status),

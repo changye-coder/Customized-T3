@@ -117,6 +117,10 @@ import {
 } from "./features/settings/SettingsSourceControlDetailRouteScreens";
 import { SettingsEnvironmentsRouteScreen } from "./features/settings/SettingsEnvironmentsRouteScreen";
 import { SettingsFollowUpRouteScreen } from "./features/settings/SettingsFollowUpRouteScreen";
+import {
+  SettingsCollaborationModelRouteScreen,
+  SettingsCollaborationRouteScreen,
+} from "./features/settings/SettingsCollaborationRouteScreen";
 import { SettingsLanguageRouteScreen } from "./features/settings/SettingsLanguageRouteScreen";
 import {
   SettingsEnvironmentMaintenanceRouteScreen,
@@ -184,6 +188,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsIssueTracker: msg("Issue tracker"),
   SettingsEnvironmentAgentBehavior: msg("Threads"),
   SettingsWorktrees: msg("Worktrees"),
+  SettingsCollaboration: msg("Collaboration"),
   SettingsLabs: msg("Labs"),
   SettingsProviderAccounts: msg("Providers"),
   SettingsEnvironmentMaintenance: msg("Maintenance"),
@@ -287,6 +292,15 @@ const SETTINGS_SCREENS = {
     screen: SettingsWorktreesRouteScreen,
     linking: "settings/worktrees",
     options: settingsPage(),
+  }),
+  SettingsCollaboration: createNativeStackScreen({
+    screen: SettingsCollaborationRouteScreen,
+    linking: "settings/collaboration",
+    options: settingsPage(),
+  }),
+  SettingsCollaborationModel: createNativeStackScreen({
+    screen: SettingsCollaborationModelRouteScreen,
+    options: THREAD_SETTINGS_ROUTE,
   }),
   SettingsLabs: createNativeStackScreen({
     screen: SettingsLabsRouteScreen,
