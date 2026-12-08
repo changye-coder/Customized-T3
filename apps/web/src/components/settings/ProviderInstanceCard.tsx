@@ -20,6 +20,7 @@ import { Fragment, useState, type ReactElement, type ReactNode } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
   isProviderDriverKind,
+  resolveCustomProviderIconDataUrl,
   resolveProviderInstanceEnabled,
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
@@ -65,6 +66,7 @@ import {
 import { ProviderModelsSection } from "./ProviderModelsSection";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
+import { ProviderCustomIconPicker } from "./ProviderCustomIconPicker";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { PROVIDER_PRESENTATION } from "../usage/usageProviders";
 import { UsageAccessReads } from "../usage/UsageAccessReads";
@@ -1003,6 +1005,16 @@ export function ProviderInstanceCard({
     );
   };
 
+  const updateCustomIconUrl = (value: string | undefined) => {
+    const normalized = resolveCustomProviderIconDataUrl(value);
+    const { customIconUrl: _omit, ...rest } = instance;
+    return onUpdate(
+      normalized
+        ? ({ ...rest, customIconUrl: normalized } as ProviderInstanceConfig)
+        : (rest as ProviderInstanceConfig),
+    );
+  };
+
   const updateConfig = (nextConfig: Record<string, unknown> | undefined) => {
     const { config: _omit, ...rest } = instance;
     onUpdate(
@@ -1048,21 +1060,26 @@ export function ProviderInstanceCard({
     updateEnvironment(providerEnvironmentWithoutNames(instance.environment, new Set([field.name])));
   };
 
+  const isLocalAcpInstance =
+    instance.driver === "acpRegistry" && readConfigString(instance.config, "source") === "local";
+  const resolvedAcpAgentId = isLocalAcpInstance
+    ? undefined
+    : (readConfigString(instance.config, "agentId") ?? undefined);
+  const effectiveIconUrl =
+    resolveCustomProviderIconDataUrl(instance.customIconUrl) ??
+    (isLocalAcpInstance
+      ? (resolveCustomProviderIconDataUrl(liveProvider?.iconUrl) ?? undefined)
+      : (readConfigString(instance.config, "registryIconUrl") ??
+        liveProvider?.iconUrl ??
+        undefined));
+
   const titleIconNode = (
     <ProviderInstanceIcon
       driverKind={driverKind ?? instance.driver}
       displayName={displayName}
       accentColor={accentColor}
-      acpRegistryAgentId={
-        readConfigString(instance.config, "source") === "local"
-          ? undefined
-          : (readConfigString(instance.config, "agentId") ?? undefined)
-      }
-      acpRegistryIconUrl={
-        readConfigString(instance.config, "source") === "local"
-          ? undefined
-          : (readConfigString(instance.config, "registryIconUrl") ?? undefined)
-      }
+      acpRegistryAgentId={resolvedAcpAgentId}
+      acpRegistryIconUrl={effectiveIconUrl}
       showBadge={Boolean(accentColor)}
       className="size-5"
       iconClassName="size-4 text-foreground/80"
@@ -1446,6 +1463,26 @@ export function ProviderInstanceCard({
                 spellCheck={false}
               />
             </div>
+          }
+        />
+        <SettingsRow
+          title={gt`Icon`}
+          description={
+            isLocalAcpInstance
+              ? gt`Optional custom image. On Windows, .exe icons are extracted automatically when unset.`
+              : gt`Optional custom image shown in the picker and sidebar.`
+          }
+          control={
+            <ProviderCustomIconPicker
+              driverKind={driverKind ?? instance.driver}
+              displayName={displayName}
+              accentColor={accentColor}
+              acpRegistryAgentId={resolvedAcpAgentId}
+              effectiveIconUrl={effectiveIconUrl}
+              customIconUrl={instance.customIconUrl}
+              disabled={readOnly}
+              onChange={updateCustomIconUrl}
+            />
           }
         />
         {readsUsage ? (

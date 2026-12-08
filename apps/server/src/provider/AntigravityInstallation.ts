@@ -877,7 +877,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
           flag: "wx",
           mode: 0o600,
         });
-        yield* fs.rename(pointerPath, activePath);
+        yield* fs.rename(pointerPath, activePath).pipe(retryWhileWindowsHoldsHandles);
         yield* pruneInactiveReleasesBody.pipe(Effect.ignore);
         yield* SubscriptionRef.update(
           state,

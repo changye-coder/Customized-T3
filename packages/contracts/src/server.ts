@@ -27,7 +27,11 @@ import { ManagedPolicySummary } from "./managedPolicy.ts";
 import { ModelCapabilities, ProviderOptionDescriptor } from "./model.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
 import { HostPressure } from "./resourceTelemetry.ts";
-import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import {
+  PROVIDER_CUSTOM_ICON_MAX_CHARS,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "./providerInstance.ts";
 import { ServerProviderUsageLimits, UsageLimitSourceSnapshots } from "./providerUsageLimits.ts";
 import { ServerSettings } from "./settings.ts";
 import { DesktopUpdateChannelSchema } from "./ipc.ts";
@@ -262,8 +266,11 @@ export const ServerProvider = Schema.Struct({
   driver: ProviderDriverKind,
   displayName: Schema.optional(TrimmedNonEmptyString),
   accentColor: Schema.optional(TrimmedNonEmptyString),
-  // Validate driver-supplied remote icons against the driver's trusted origin.
-  iconUrl: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2_048))),
+  // Validate driver-supplied remote icons against the driver's trusted origin,
+  // or allow bounded raster data URLs from user uploads / extracted local Windows .exe icons.
+  iconUrl: Schema.optional(
+    TrimmedNonEmptyString.check(Schema.isMaxLength(PROVIDER_CUSTOM_ICON_MAX_CHARS)),
+  ),
   badgeLabel: Schema.optional(TrimmedNonEmptyString),
   continuation: Schema.optional(ServerProviderContinuation),
   showInteractionModeToggle: Schema.optional(Schema.Boolean),

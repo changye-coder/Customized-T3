@@ -8317,6 +8317,7 @@
   ],
   "536d19946cd9f550": "De nuvarande titlarna passar redan trådarna.",
   "086b6cef06dbbd41": "De titlarna passar redan sina trådar.",
+  "feb5987e3b4d33e9": "Drives",
   "f49a87f1d9610d58": "Körs när en worktree-tråd startar och när dess mapp återställs",
   "98afc858aabb8604": "Körs när en tråds worktree tas bort",
   "7e8476e7306acabe": "Låta det här projektet köra sina worktree-kommandon?",
@@ -12880,7 +12881,7 @@
   ],
   "7f07dbeb56cf7789": ["Kunde inte kontrollera projekten igen. ", ["error"]],
   "37594e7aadec2c39": "Telefon",
-  "a561dea696a57dbd": "J3 Code-appen för iPhone och Android",
+  "4bf02d79f64e3db7": "J3 Code app for iPhone and Android",
   "d555ef79e7e50037": "Kontrollera T3 Connect",
   "13cf23e550bff7c3": "T3 Connect är på, men appen kan inte nå den här datorn.",
   "2a87380f9cfca8b4": "Inloggad. Dela den här datorn så att appen kan nå den.",
@@ -12930,7 +12931,7 @@
       }
     ]
   ],
-  "edf393ff951b533a": "Välkommen till J3 Code",
+  "1874437998f6ddd6": "Welcome to J3 Code",
   "85e54785ad23f0a9": [
     "Konfigurerar",
     " ",
@@ -12946,15 +12947,15 @@
   ],
   "216ab7514aea1d61": "Starta utan agent",
   "501ce2d99da8bfd1": "Konfigurera en agent för att starta.",
-  "b089e0792d542bed": [
-    "J3 Code samlar in pseudonyma produktanvändningsdata för att förbättra appen. Se",
+  "5471898797fb782d": [
+    "J3 Code disables product telemetry and crash reporting by default. See the",
     " ",
     {
       "t": "a",
       "i": 1,
-      "c": "integritetspolicyn"
+      "c": "privacy policy"
     },
-    " för att välja bort det."
+    "."
   ],
   "b33f35083757b42c": [
     "Se",
@@ -12981,13 +12982,13 @@
   "5986bb07a752ea3e": "Import conversations from Antigravity IDE and CLI into J3 projects.",
   "fef0920fd8ea7842": "Import Antigravity",
   "53d6f3510e1d2505": "Ta med dina projekt",
-  "01c6bbc1f4d6794d": [
-    "J3 Code kan läsa din sessionshistorik från ",
+  "cc1271167fd4eadf": [
+    "J3 Code can read your ",
     {
       "i": 1,
       "v": "v"
     },
-    " för att hitta mapparna du arbetat i och deras git-remotes."
+    " session history to find the folders you worked in, and their git remotes."
   ],
   "f38cfff76578bff1": "Hitta mina projekt",
   "1c90379ba4454864": "Visa även min användningsstatistik från dessa agenter, vilket kan läsa deras inloggning för att kontrollera gränser",
@@ -13007,7 +13008,7 @@
     },
     "-historik"
   ],
-  "0070a15f6b693068": "Använd J3 Code på telefonen",
+  "7fd62806316fb813": "Use J3 Code on your phone",
   "37c66042ce1906da": "Skanna med telefonen för att skaffa appen.",
   "1b4364ef89b07f35": "Kunde inte kontrollera T3 Connect.",
   "7b10d40dd15938e5": "Din telefon kan nå den här datorn. Logga in i appen med samma konto.",
@@ -15409,6 +15410,9 @@
   "f127c8501fcc93c3": "t.ex. Jobb",
   "92dc35c84197a455": "Accentfärg",
   "a32bedfa7112003e": "Valfri markering som visas i väljaren.",
+  "b647f53a6b1b9128": "Icon",
+  "614d76873eaf15ff": "Optional custom image. On Windows, .exe icons are extracted automatically when unset.",
+  "84b24c12b94823b9": "Optional custom image shown in the picker and sidebar.",
   "a48b34d1adb829b6": "Lägger till...",
   "90678cefd1e1704a": "Fortsätt till inloggning",
   "8e7ed4a9fd24edb6": "Lägg till instans",
@@ -17818,6 +17822,11 @@
   "87a02e918f260b79": "Kunde inte öppna leverantörslänken.",
   "1dc7d71048455fa8": "Kunde inte läsa in inloggningsterminalen. Avbryt och försök logga in igen.",
   "1ee0928d28ec4af2": "Leverantörens inloggningsterminal",
+  "e74cad421833a89a": "Could not read image.",
+  "3535acf4ae71b340": "Could not set custom icon",
+  "918a19298ead847a": "Change icon",
+  "e674750982254ebe": "Upload icon",
+  "6d49999f19231b80": "Återställ",
   "c47139011d99f0e2": "Uppdaterar",
   "3cc17a9a8be985ae": ["Installera ", ["version"]],
   "a4678daede86a9b0": "Installera om",
@@ -19001,9 +19010,9 @@
   ],
   "f21837892a7c1322": "Se dina agenter, importera projekt och konfigurera din telefon.",
   "4caaafb5bd6e5556": "Juridiskt",
-  "3f03f3e80b3c8c28": "Hur vi hanterar dina data, inklusive de pseudonyma produktanvändningsdata som J3 Code samlar in.",
+  "15320bf1aeb449da": "How we handle your data. J3 Code disables product telemetry by default.",
   "839480a750be0623": ["Hur vi hanterar dina data. ", ["telemetryOff"]],
-  "54519fa37a8ba2b2": "Meddelanden för beroenden, resurser och valfria verktyg som J3 Code använder.",
+  "f7fe884827cc597b": "Notices for dependencies, assets, and optional tools used by J3 Code.",
   "e39a57514be028e9": "Granska",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
@@ -19494,7 +19503,6 @@
   "d2bbafbd1f0b3c3f": "Anpassa",
   "d09966287c279086": "Sidofältets trådrader",
   "7d30d1a52baa9b9e": "Välj vad varje trådrad visar, och var.",
-  "6d49999f19231b80": "Återställ",
   "5a0b65cefe9ba43f": "Layout · dra objekt för att flytta dem",
   "7a867ef413c4517b": "Mellanrum",
   "0f7bd4a3bc5eb8e5": "En tråds status, till exempel Arbetar eller Klar, visas i stället för tiden. Om tiden är dold stannar statusen i slutet av översta raden.",

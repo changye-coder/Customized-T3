@@ -650,4 +650,53 @@ describe("provider icon metadata", () => {
     expect(restoredEntry?.acpRegistryIconUrl).toBe(iconUrl);
     expect(restoredEntry?.enabled).toBe(true);
   });
+
+  it("preserves extracted local ACP data URL icons and applies customIconUrl to any provider", () => {
+    const extractedIcon =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII=";
+    const customIcon =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAQAAAD4vVzRAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const acpId = ProviderInstanceId.make("dsh");
+    const codexId = ProviderInstanceId.make("codex_custom");
+    const derived = deriveProviderInstanceEntries([
+      {
+        ...provider({
+          instanceId: acpId,
+          provider: ProviderDriverKind.make("acpRegistry"),
+        }),
+        iconUrl: extractedIcon,
+      },
+      provider({
+        instanceId: codexId,
+        provider: ProviderDriverKind.make("codex"),
+      }),
+    ]);
+
+    const branded = applyProviderInstanceSettings(
+      derived,
+      {
+        providerInstances: {
+          [acpId]: {
+            driver: ProviderDriverKind.make("acpRegistry"),
+            enabled: true,
+            config: { source: "local", commandPath: "D:\\Apps\\DeepSeek Harness.exe" },
+          },
+          [codexId]: {
+            driver: ProviderDriverKind.make("codex"),
+            enabled: true,
+            customIconUrl: customIcon,
+          },
+        },
+        projectSettingsOverrides: {},
+      },
+      null,
+    );
+
+    expect(branded.find((entry) => entry.instanceId === acpId)?.acpRegistryIconUrl).toBe(
+      extractedIcon,
+    );
+    expect(branded.find((entry) => entry.instanceId === codexId)?.acpRegistryIconUrl).toBe(
+      customIcon,
+    );
+  });
 });

@@ -7,7 +7,10 @@ import {
   providerInstanceInitials,
 } from "@t3tools/client-runtime/state/provider-instance-display";
 import { useId, useState } from "react";
-import { resolveOfficialAcpRegistryIconUrl } from "@t3tools/contracts";
+import {
+  resolveCustomProviderIconDataUrl,
+  resolveOfficialAcpRegistryIconUrl,
+} from "@t3tools/contracts";
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { AppText as Text } from "./ui/AppText";
 import { cn } from "../lib/cn";
@@ -78,6 +81,20 @@ export function ProviderIcon(props: ProviderIconProps) {
   const gradientId = useId();
   const size = props.size ?? 16;
   const mono = isDarkMode ? "#e5e5e5" : "#171717";
+  const customIconDataUrl = resolveCustomProviderIconDataUrl(props.iconUrl);
+
+  if (customIconDataUrl !== null) {
+    return (
+      <Image
+        accessibilityIgnoresInvertColors
+        cachePolicy="memory"
+        contentFit="contain"
+        recyclingKey={customIconDataUrl}
+        source={{ uri: customIconDataUrl }}
+        style={{ width: size, height: size, borderRadius: 4 }}
+      />
+    );
+  }
 
   if (props.provider?.trim().toLowerCase() === "antigravity") {
     return (
@@ -170,7 +187,8 @@ export function providerInstanceNameLabel(props: {
 }): string | null {
   return props.showBadge &&
     props.provider === "acpRegistry" &&
-    resolveOfficialAcpRegistryIconUrl(props.iconUrl) === null
+    resolveOfficialAcpRegistryIconUrl(props.iconUrl) === null &&
+    resolveCustomProviderIconDataUrl(props.iconUrl) === null
     ? props.displayName
     : null;
 }

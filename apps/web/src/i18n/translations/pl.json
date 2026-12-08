@@ -9268,6 +9268,7 @@
   ],
   "536d19946cd9f550": "Bieżące tytuły już pasują do tych wątków.",
   "086b6cef06dbbd41": "Te tytuły już pasują do swoich wątków.",
+  "feb5987e3b4d33e9": "Drives",
   "f49a87f1d9610d58": "Uruchamia się podczas uruchamiania wątku worktree i przy przywracaniu jego folderu",
   "98afc858aabb8604": "Uruchamia się podczas usuwania worktree wątku",
   "7e8476e7306acabe": "Pozwolić temu projektowi uruchamiać jego własne polecenia worktree?",
@@ -14011,7 +14012,7 @@
   ],
   "7f07dbeb56cf7789": ["Nie udało się ponownie sprawdzić projektów. ", ["error"]],
   "37594e7aadec2c39": "Telefon",
-  "a561dea696a57dbd": "Aplikacja J3 Code na iPhone'a i Androida",
+  "4bf02d79f64e3db7": "J3 Code app for iPhone and Android",
   "d555ef79e7e50037": "Sprawdź T3 Connect",
   "13cf23e550bff7c3": "T3 Connect jest włączone, ale aplikacja nie może uzyskać dostępu do tego komputera.",
   "2a87380f9cfca8b4": "Zalogowano. Udostępnij ten komputer, aby aplikacja miała do niego dostęp.",
@@ -14085,7 +14086,7 @@
       }
     ]
   ],
-  "edf393ff951b533a": "Witamy w J3 Code",
+  "1874437998f6ddd6": "Welcome to J3 Code",
   "85e54785ad23f0a9": [
     "Konfigurowanie",
     " ",
@@ -14101,13 +14102,13 @@
   ],
   "216ab7514aea1d61": "Rozpocznij bez agenta",
   "501ce2d99da8bfd1": "Aby rozpocząć, skonfiguruj jednego agenta.",
-  "b089e0792d542bed": [
-    "J3 Code zbiera pseudonimowe dane o użytkowaniu produktu, aby ulepszać aplikację. Jak z tego zrezygnować, opisuje",
+  "5471898797fb782d": [
+    "J3 Code disables product telemetry and crash reporting by default. See the",
     " ",
     {
       "t": "a",
       "i": 1,
-      "c": "polityka prywatności"
+      "c": "privacy policy"
     },
     "."
   ],
@@ -14136,13 +14137,13 @@
   "5986bb07a752ea3e": "Import conversations from Antigravity IDE and CLI into J3 projects.",
   "fef0920fd8ea7842": "Import Antigravity",
   "53d6f3510e1d2505": "Zaimportuj swoje projekty",
-  "01c6bbc1f4d6794d": [
-    "J3 Code może odczytać historię sesji ",
+  "cc1271167fd4eadf": [
+    "J3 Code can read your ",
     {
       "i": 1,
       "v": "v"
     },
-    ", aby znaleźć foldery, w których pracowano, oraz ich zdalne repozytoria git."
+    " session history to find the folders you worked in, and their git remotes."
   ],
   "f38cfff76578bff1": "Znajdź moje projekty",
   "1c90379ba4454864": "Pokaż też moje statystyki użycia z tych agentów, co może odczytać ich dane logowania w celu sprawdzenia limitów",
@@ -14162,7 +14163,7 @@
     },
     " "
   ],
-  "0070a15f6b693068": "Korzystaj z J3 Code na telefonie",
+  "7fd62806316fb813": "Use J3 Code on your phone",
   "37c66042ce1906da": "Zeskanuj telefonem, aby pobrać aplikację.",
   "1b4364ef89b07f35": "Nie udało się sprawdzić T3 Connect.",
   "7b10d40dd15938e5": "Twój telefon ma dostęp do tego komputera. Zaloguj się do aplikacji tym samym kontem.",
@@ -16792,6 +16793,9 @@
   "f127c8501fcc93c3": "np. Praca",
   "92dc35c84197a455": "Kolor akcentu",
   "a32bedfa7112003e": "Opcjonalny znacznik wyświetlany w selektorze.",
+  "b647f53a6b1b9128": "Icon",
+  "614d76873eaf15ff": "Optional custom image. On Windows, .exe icons are extracted automatically when unset.",
+  "84b24c12b94823b9": "Optional custom image shown in the picker and sidebar.",
   "a48b34d1adb829b6": "Dodawanie...",
   "90678cefd1e1704a": "Przejdź do logowania",
   "8e7ed4a9fd24edb6": "Dodaj instancję",
@@ -19312,6 +19316,11 @@
   "87a02e918f260b79": "Nie udało się otworzyć linku dostawcy.",
   "1dc7d71048455fa8": "Nie udało się załadować terminala logowania. Anuluj i spróbuj zalogować się ponownie.",
   "1ee0928d28ec4af2": "Terminal logowania dostawcy",
+  "e74cad421833a89a": "Could not read image.",
+  "3535acf4ae71b340": "Could not set custom icon",
+  "918a19298ead847a": "Change icon",
+  "e674750982254ebe": "Upload icon",
+  "6d49999f19231b80": "Resetuj",
   "c47139011d99f0e2": "Aktualizowanie",
   "3cc17a9a8be985ae": ["Zainstaluj ", ["version"]],
   "a4678daede86a9b0": "Zainstaluj ponownie",
@@ -20523,9 +20532,9 @@
   ],
   "f21837892a7c1322": "Zobacz swoje agenty, zaimportuj projekty i skonfiguruj telefon.",
   "4caaafb5bd6e5556": "Informacje prawne",
-  "3f03f3e80b3c8c28": "Jak postępujemy z Twoimi danymi, w tym z pseudonimowymi danymi o użytkowaniu produktu, które zbiera J3 Code.",
+  "15320bf1aeb449da": "How we handle your data. J3 Code disables product telemetry by default.",
   "839480a750be0623": ["Jak przetwarzamy Twoje dane. ", ["telemetryOff"]],
-  "54519fa37a8ba2b2": "Uwagi o zależnościach, zasobach i opcjonalnych narzędziach używanych przez J3 Code.",
+  "f7fe884827cc597b": "Notices for dependencies, assets, and optional tools used by J3 Code.",
   "e39a57514be028e9": "Przegląd",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
@@ -21017,7 +21026,6 @@
   "d2bbafbd1f0b3c3f": "Dostosuj",
   "d09966287c279086": "Wiersze wątków na pasku bocznym",
   "7d30d1a52baa9b9e": "Wybierz, co i gdzie pokazuje każdy wiersz wątku.",
-  "6d49999f19231b80": "Resetuj",
   "5a0b65cefe9ba43f": "Układ · przeciągnij elementy, aby je przenieść",
   "7a867ef413c4517b": "Odstęp",
   "0f7bd4a3bc5eb8e5": "Status wątku, np. Pracuje lub Gotowe, pojawia się w miejscu czasu. Gdy czas jest ukryty, status zostaje na końcu górnej linii.",

@@ -4,6 +4,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Result from "effect/Result";
+import * as Schedule from "effect/Schedule";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
 
@@ -12,6 +13,25 @@ export const isWindowsRenameLock = (error: PlatformError.PlatformError) => {
   const code = (error.reason.cause as NodeJS.ErrnoException | undefined)?.code;
   return code === "EBUSY" || code === "EPERM" || code === "EACCES";
 };
+
+const isRetryableWindowsRenameLock = (error: PlatformError.PlatformError) =>
+  isWindowsRenameLock(error) ||
+  error.reason._tag === "PermissionDenied" ||
+  error.reason._tag === "Busy";
+
+// Windows 杀软扫描或子进程句柄释放常短暂锁住目录/文件，指数短退避共约 5.8 秒。
+export const retryWindowsRenameLock =
+  (platform: NodeJS.Platform) =>
+  <A, R>(effect: Effect.Effect<A, PlatformError.PlatformError, R>) =>
+    platform === "win32"
+      ? effect.pipe(
+          Effect.retry({
+            times: 8,
+            schedule: Schedule.exponential("50 millis", 1.75),
+            while: isRetryableWindowsRenameLock,
+          }),
+        )
+      : effect;
 
 // Bound denial delays to about two seconds because settings saves hold their write lock.
 const LOCKED_RENAME_RETRIES = 20;

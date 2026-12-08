@@ -1,3 +1,4 @@
+import { retryWindowsRenameLock } from "@t3tools/shared/atomicWrite";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -178,7 +179,7 @@ export const install = Effect.gen(function* () {
       // Unique per call: backend startup and the first-launch command install can race here.
       const staging = `${shimPath}.${process.pid}.${yield* Random.nextIntBetween(0, 0xffffff)}.tmp`;
       yield* fs.writeFileString(staging, content, { mode: 0o755 });
-      yield* fs.rename(staging, shimPath);
+      yield* fs.rename(staging, shimPath).pipe(retryWindowsRenameLock(environment.platform));
       yield* logInfo("installed t3 launcher", { shimPath });
     }
     return Option.some(shimPath);
