@@ -326,6 +326,7 @@ function baseSnapshot(
             canDelete: input.probe.probe.sessionManagement.canDelete,
           },
           configurableProviders: input.probe.probe.sessionManagement.canConfigureProviders,
+          showInteractionModeToggle: input.probe.probe.supportsPlanMode ?? false,
         }),
     slashCommands: input.probe?.slashCommands ?? [],
     skills: input.probe?.skills ?? [],
@@ -381,6 +382,9 @@ export function applyAcpRegistryLiveConfiguration(
       };
   return {
     ...snapshot,
+    ...(configuration.supportsPlanMode === undefined
+      ? {}
+      : { showInteractionModeToggle: configuration.supportsPlanMode }),
     status: provider.enabled ? "ready" : provider.status,
     models:
       !useLiveCatalog && configuration.configOptions.length === 0

@@ -1809,6 +1809,7 @@ const make = Effect.gen(function* () {
     readonly skipProjectEnablementFilter?: boolean;
     /** A retry replays its accepted command; refusing it here would lose that replay. */
     readonly skipAgentModeRefusal?: boolean;
+    readonly skipParentOptions?: boolean;
   }): Effect.fn.Return<ResolvedTarget, OrchestratorMcpFailure> {
     const requestedInstanceId = input.target?.providerInstanceId;
     const requestedDriver = input.target?.driverKind;
@@ -1928,6 +1929,7 @@ const make = Effect.gen(function* () {
     }
 
     const inheritsOptions =
+      input.skipParentOptions !== true &&
       instanceId === inheritedSelection.instanceId &&
       (advertised?.slug ?? model) ===
         (advertisedModel(provider, inheritedSelection.model)?.slug ?? inheritedSelection.model);
@@ -3084,13 +3086,47 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      const defaultWorker =
+        parent.thread.interactionMode === "collaborate" && input.target?.environmentId === undefined
+          ? (yield* serverSettings.getSettings.pipe(
+              Effect.mapError(() =>
+                failure("orchestration_error", "Unable to read server settings."),
+              ),
+            )).collaboration.defaultWorker
+          : null;
+      const defaultSelection =
+        input.target?.providerInstanceId === undefined &&
+        input.target?.driverKind === undefined &&
+        input.target?.model === undefined
+          ? defaultWorker?.modelSelection
+          : undefined;
+      const workerOptions =
+        defaultSelection === undefined || input.target?.options === undefined
+          ? defaultSelection?.options
+          : [
+              ...new Map(
+                [...(defaultSelection.options ?? []), ...input.target.options].map((option) => [
+                  option.id,
+                  option,
+                ]),
+              ).values(),
+            ];
       const target = yield* resolveTargetRechecking({
         parent,
-        target: input.target,
+        target:
+          defaultSelection === undefined
+            ? input.target
+            : {
+                ...input.target,
+                providerInstanceId: defaultSelection.instanceId,
+                model: defaultSelection.model,
+                ...(workerOptions === undefined ? {} : { options: workerOptions }),
+              },
         providers,
         cwd: yield* parentWorkspaceCwd(parent),
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
+        skipParentOptions: defaultSelection !== undefined,
       });
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
@@ -3101,9 +3137,10 @@ const make = Effect.gen(function* () {
         parent.thread.interactionMode,
         input.interactionMode,
       );
+      const isolation = input.isolation ?? defaultWorker?.isolation;
       let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
       if (
-        input.isolation === "worktree" &&
+        isolation === "worktree" &&
         !isRetryOfAcceptedDelegation &&
         (yield* threadLaunch.isNonGitProject(parent.thread.projectId))
       ) {
@@ -3127,7 +3164,7 @@ const make = Effect.gen(function* () {
           baseRef: parent.thread.branch ?? "HEAD",
           ...(repositories === undefined ? {} : { repositories }),
         };
-      } else if (input.isolation === "worktree" && !isRetryOfAcceptedDelegation) {
+      } else if (isolation === "worktree" && !isRetryOfAcceptedDelegation) {
         const project = yield* requireProject(parent.thread.projectId);
         const base = yield* gitDriver
           .resolveCommit({
@@ -3190,6 +3227,7 @@ const make = Effect.gen(function* () {
               parentNodeId,
               task: taskPrompt(input),
               ...(title === undefined ? {} : { title }),
+              ...(input.specialty === undefined ? {} : { specialty: input.specialty }),
               modelSelection: target.modelSelection,
               runtimeMode,
               interactionMode,

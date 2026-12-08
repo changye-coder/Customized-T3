@@ -260,15 +260,18 @@ const make = Effect.gen(function* () {
       Ref.modify(liveConfigurations, (current) => {
         const revision = current.nextRevision + 1;
         const entries = new Map(current.entries);
-        entries.set(instanceId, { configuration, revision });
-        return [revision, { nextRevision: revision, entries }] as const;
+        const supportsPlanMode =
+          configuration.supportsPlanMode ?? entries.get(instanceId)?.configuration.supportsPlanMode;
+        const next =
+          supportsPlanMode === undefined ? configuration : { ...configuration, supportsPlanMode };
+        entries.set(instanceId, { configuration: next, revision });
+        return [
+          { configuration: next, revision },
+          { nextRevision: revision, entries },
+        ] as const;
       }).pipe(
-        Effect.flatMap((revision) =>
-          PubSub.publish(liveConfigurationUpdates, {
-            instanceId,
-            configuration,
-            revision,
-          }),
+        Effect.flatMap((entry) =>
+          PubSub.publish(liveConfigurationUpdates, { instanceId, ...entry }),
         ),
         Effect.asVoid,
       );

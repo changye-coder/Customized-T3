@@ -12,6 +12,9 @@ describe("modelShortName", () => {
     ["NVIDIA: Nemotron 3 Super", [], "Nemotron 3 Super"],
     ["GPT-5.5", ["GPT-"], undefined],
     ["Gemini 3.1 Pro", ["Gemini "], "3.1 Pro"],
+    ["DeepSeek-V3.2-Speciale", [], "V3.2 Speciale"],
+    ["DeepSeek V4 Pro", ["DeepSeek "], "V4 Pro"],
+    ["DeepSeek V4 Pro", [], undefined],
   ] as const)("gives %s on families %j the short name %s", (name, families, expected) => {
     expect(modelShortName(name, families)).toBe(expected);
   });

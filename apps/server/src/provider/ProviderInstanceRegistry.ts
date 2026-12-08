@@ -6,6 +6,7 @@ import {
   type ProviderInstanceConfigMap,
   type ProviderInstanceEnvironment,
   type ProviderDriverKind,
+  type ProviderPlanModeVisibility,
   type ResolvedProviderInstanceEnvironment,
   type SecretReference,
   secretReferencesInSettings,
@@ -77,12 +78,17 @@ const withoutPresentation = ({
   accentColor: _accentColor,
   customIconUrl: _customIconUrl,
   usageAccess: _usageAccess,
+  planModeVisibility: _planModeVisibility,
   ...runtime
 }: ProviderInstanceConfig) => runtime;
 
-// Labels and the usage access grant must not stop the instance's sessions; drivers read the grant live.
 const runtimeEqual = (a: ProviderInstanceConfig, b: ProviderInstanceConfig): boolean =>
   Equal.equals(withoutPresentation(a), withoutPresentation(b));
+
+const planModePresentation = (visibility: ProviderPlanModeVisibility | undefined) =>
+  visibility === "show" || visibility === "hide"
+    ? { showInteractionModeToggle: visibility === "show" }
+    : {};
 
 // Drivers stamp the presentation they were created with into every snapshot, so a renamed
 // instance kept live restamps what it reports.
@@ -93,7 +99,10 @@ const withLivePresentation = (
 ) => {
   let current = created;
   const restamp = <S extends ServerProvider>(snapshot: S): S => {
-    const next: { -readonly [K in keyof S]: S[K] } = { ...snapshot };
+    const next: { -readonly [K in keyof S]: S[K] } = {
+      ...snapshot,
+      ...planModePresentation(current.planModeVisibility),
+    };
     for (const key of ["displayName", "accentColor"] as const) {
       const value = current[key];
       if (value === created[key]) continue;
@@ -571,7 +580,10 @@ const makeReconcile = <R>(input: {
         if (result.kind === "live") {
           builtEntries.set(instanceId, result.live);
         } else {
-          builtUnavailable.set(instanceId, result.snapshot);
+          builtUnavailable.set(instanceId, {
+            ...result.snapshot,
+            ...planModePresentation(entry.planModeVisibility),
+          });
           if (result.secretsUnreadable) builtSecretsUnreadable.set(instanceId, entry);
         }
       }

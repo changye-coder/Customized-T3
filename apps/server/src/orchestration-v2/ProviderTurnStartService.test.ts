@@ -104,7 +104,10 @@ const normalize = (target: string) => {
   }
   return `/${parts.join("/")}`;
 };
-const layerWorktreeLocation = (worktreesDir = managedWorktreesDir) =>
+const layerWorktreeLocation = (
+  worktreesDir = managedWorktreesDir,
+  settings?: Parameters<typeof ServerSettings.layerTest>[0],
+) =>
   Layer.mergeAll(
     Path.layer,
     NodeCrypto.layer,
@@ -112,7 +115,7 @@ const layerWorktreeLocation = (worktreesDir = managedWorktreesDir) =>
       worktreesDir,
       stateDir: "/tmp/provider-turn-start-state",
     } as ServerConfig.ServerConfig["Service"]),
-    ServerSettings.layerTest(),
+    ServerSettings.layerTest(settings),
   );
 
 function startWithMissingWorktree(
@@ -661,6 +664,7 @@ it.each([
 
 function makeLocalCommandHarness(input: {
   readonly text: string;
+  readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
   readonly steeringRestart?: boolean;
@@ -1582,7 +1586,7 @@ function makeLocalCommandHarness(input: {
               };
             }),
         }),
-        layerWorktreeLocation(input.worktreesDir),
+        layerWorktreeLocation(input.worktreesDir, input.settings),
         layerNoTaskFolders,
         input.fileSystem === undefined
           ? FileSystem.layerNoop({ exists: () => Effect.succeed(true) })
@@ -2795,6 +2799,71 @@ effectIt.effect.each([
       },
     );
     expect(source).toBe(input.source);
+  }),
+);
+
+effectIt.effect.each([
+  { name: "server policy", mode: "collaborate", expectedPolicy: "confirm" },
+  {
+    name: "thread policy",
+    mode: "collaborate",
+    policy: "autonomous",
+    expectedPolicy: "autonomous",
+  },
+  { name: "delegated child", mode: "collaborate", child: true },
+  { name: "default mode", mode: "default" },
+  { name: "native command", mode: "collaborate", text: "/goal all tests pass" },
+] as const)("adds collaboration instructions at turn start for $name", (testCase) =>
+  Effect.gen(function* () {
+    const text = "text" in testCase ? testCase.text : "Update the worker.";
+    const harness = makeLocalCommandHarness({
+      text,
+      sideChat: { contextRun: "delivered" },
+      settings: {
+        collaboration: {
+          confirmationPolicy: "confirm",
+          defaultWorker: {
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("worker"),
+              model: "worker-model",
+            },
+            isolation: "shared",
+          },
+        },
+      },
+    });
+    harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
+    const projection = harness.projection();
+    harness.setProjection({
+      ...projection,
+      thread: {
+        ...projection.thread,
+        interactionMode: testCase.mode,
+        ...("policy" in testCase ? { collaborationPolicy: testCase.policy } : {}),
+        ...("child" in testCase
+          ? {
+              lineage: {
+                parentThreadId: ThreadId.make("coordinator"),
+                relationshipToParent: "subagent",
+                rootThreadId: ThreadId.make("coordinator"),
+              },
+            }
+          : {}),
+      },
+    });
+    yield* harness.start;
+    const providerText = harness.startTurn.mock.calls[0]?.[0].message.text;
+    if ("expectedPolicy" in testCase) {
+      expect(providerText).toContain("## T3 Code interaction mode: Collaborate");
+      expect(providerText).toContain(`Confirmation policy (${testCase.expectedPolicy})`);
+      expect(providerText).toContain('model "worker-model"');
+      expect(providerText).toContain(text);
+    } else {
+      expect(providerText).toBe(text);
+    }
+    expect(harness.projection().messages.find((message) => message.role === "user")?.text).toBe(
+      text,
+    );
   }),
 );
 

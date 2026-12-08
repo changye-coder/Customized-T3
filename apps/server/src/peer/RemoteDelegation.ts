@@ -351,7 +351,8 @@ const make = Effect.gen(function* () {
           ? undefined
           : yield* resolveRuntimeMode(parent.thread.runtimeMode, input.runtimeMode);
       const interactionMode =
-        input.interactionMode === undefined || input.interactionMode === "inherit"
+        parent.thread.interactionMode !== "collaborate" &&
+        (input.interactionMode === undefined || input.interactionMode === "inherit")
           ? undefined
           : yield* resolveInteractionMode(parent.thread.interactionMode, input.interactionMode);
       const projectId = yield* resolveRemoteProject(
@@ -409,6 +410,7 @@ const make = Effect.gen(function* () {
           parentNodeId,
           task,
           ...(input.title === undefined ? {} : { title: input.title }),
+          ...(input.specialty === undefined ? {} : { specialty: input.specialty }),
           // The driver runs there; this side only labels the task with it.
           driver: ProviderDriverKind.make("remote"),
           modelSelection: launched.modelSelection,

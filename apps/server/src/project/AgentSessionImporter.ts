@@ -14,6 +14,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  providerNativeInteractionMode,
   resolveProviderInstanceEnabled,
   ThreadId,
   TurnItemId,
@@ -1111,7 +1112,7 @@ const make = Effect.gen(function* () {
         modelSelection: thread.modelSelection,
         runtimePolicy: {
           runtimeMode: thread.runtimeMode,
-          interactionMode: thread.interactionMode,
+          interactionMode: providerNativeInteractionMode(thread.interactionMode),
           cwd: thread.worktreePath ?? input.workspaceRoot,
         },
         initialNativeThreadId: nativeThreadId,

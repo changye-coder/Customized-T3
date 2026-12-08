@@ -2327,6 +2327,9 @@ export const layerWsRpc = (
                         modelSelection: input.modelSelection,
                         runtimeMode: input.runtimeMode,
                         interactionMode: input.interactionMode,
+                        ...(input.collaborationPolicy === undefined
+                          ? {}
+                          : { collaborationPolicy: input.collaborationPolicy }),
                         workspaceStrategy,
                         ...(input.initialMessage === undefined
                           ? {}

@@ -43,6 +43,33 @@ const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
+describe("collaboration settings", () => {
+  it("decodes settings created before collaboration was available", () => {
+    expect(decodeServerSettings({}).collaboration).toEqual({
+      defaultPlanner: null,
+      defaultWorker: null,
+      confirmationPolicy: "adaptive",
+    });
+  });
+
+  it("defaults a configured worker to shared isolation and round-trips settings", () => {
+    const config = { modelSelection: { instanceId: "codex", model: "worker" } };
+    const settings = decodeServerSettings({ collaboration: { defaultWorker: config } });
+    expect(settings.collaboration.defaultWorker).toEqual({ ...config, isolation: "shared" });
+    expect(decodeServerSettings(encodeServerSettings(settings)).collaboration).toEqual(
+      settings.collaboration,
+    );
+  });
+
+  it("accepts partial patches and explicit worker removal", () => {
+    const patch = {
+      collaboration: { confirmationPolicy: "confirm", defaultWorker: null },
+    } as const;
+    expect(decodeServerSettingsPatch(encodeServerSettingsPatch(patch))).toEqual(patch);
+    expect(decodeClientServerSettingsPatch(patch)).toEqual(patch);
+  });
+});
+
 it("drops theme defaults from a client's settings patch", () => {
   expect(
     decodeClientServerSettingsPatch({
