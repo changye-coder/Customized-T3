@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="https://github.com/changye-coder/Customized-T3/releases/tag/0.1.13-j3-r1"><strong>下载 Windows 安装包 (v0.1.13-j3-r1)</strong></a> ·
-  <a href="https://github.com/changye-coder/Customized-T3/releases/tag/android-clean-20261129-2eaf774327"><strong>下载 Android 干净版 APK</strong></a> ·
+  <a href="https://github.com/changye-coder/Customized-T3/releases/download/0.1.13-j3-r1/J3-Code-Clean-0.1.13-arm64-v8a.apk"><strong>下载 Android 干净版 APK (v0.1.13-j3-r1)</strong></a> ·
   <a href="https://github.com/changye-coder/Customized-T3/releases">全部 Releases</a> ·
   <a href="./docs/README.md">文档</a>
 </p>
@@ -54,9 +54,9 @@
 
 ### Android 手机端（干净直连版）
 
-前往本仓库 **[Releases · `android-clean-20261129-2eaf774327`](https://github.com/changye-coder/Customized-T3/releases/tag/android-clean-20261129-2eaf774327)** 下载 APK（`arm64-v8a`）：
+前往本仓库 **[Releases · `0.1.13-j3-r1`](https://github.com/changye-coder/Customized-T3/releases/tag/0.1.13-j3-r1)** 下载 APK（`arm64-v8a`，已采用永久私有发布密钥签名，装完本版后未来更新均可直接覆盖安装并保留 Tailscale 配置）：
 
-- 直链下载：[`T3-Code-Clean-Android-arm64-v8a-2eaf774327.apk`](https://github.com/changye-coder/Customized-T3/releases/download/android-clean-20261129-2eaf774327/T3-Code-Clean-Android-arm64-v8a-2eaf774327.apk)
+- 直链下载：[`J3-Code-Clean-0.1.13-arm64-v8a.apk`](https://github.com/changye-coder/Customized-T3/releases/download/0.1.13-j3-r1/J3-Code-Clean-0.1.13-arm64-v8a.apk)
 - 连接电脑：电脑端与手机端登录同一 **Tailscale** 账号（或在同局域网）→ 电脑端 **Settings → Sharing & access → `+ Create link`** → 选择 Tailscale 地址生成二维码 → 手机端扫码直连。
 - 需要自己云端编译新版 APK 时，可直接在仓库 **Actions → Build Custom Clean Android APK → Run workflow** 手动触发。
 
