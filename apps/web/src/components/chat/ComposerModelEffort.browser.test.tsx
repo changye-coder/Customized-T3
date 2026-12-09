@@ -165,8 +165,10 @@ it("switches modes and edits a collaboration override from the compact dropdown"
   await expect.element(popup).not.toBeInTheDocument();
   const planTrigger = screen.getByRole("button", { name: "Plan mode" });
   await expect.element(planTrigger).toBeVisible();
-  await expect.element(planTrigger).toHaveClass(/border-primary\/35/);
-  await expect.element(planTrigger).toHaveClass(/bg-primary\/12/);
+  await expect.element(planTrigger).toHaveClass(/bg-input\/40/);
+  await expect.element(planTrigger).not.toHaveClass(/bg-primary/);
+  await expect.element(planTrigger).not.toHaveClass(/border-primary/);
+  expect(planTrigger.element().querySelector(".lucide-chevron-up")).toBeNull();
 
   await userEvent.click(planTrigger);
   await expect.element(popup).toBeVisible();
@@ -176,10 +178,10 @@ it("switches modes and edits a collaboration override from the compact dropdown"
     name: "Collaborate mode",
     expanded: true,
   });
-  await expect.element(collaborateTriggerOpen).toHaveClass(/border-primary\/35/);
-  const chevron = collaborateTriggerOpen.element().querySelector(".lucide-chevron-up");
-  expect(chevron).toBeVisible();
-  expect(chevron).toHaveStyle({ rotate: "180deg" });
+  await expect.element(collaborateTriggerOpen).toHaveClass(/bg-input\/40/);
+  await expect.element(collaborateTriggerOpen).not.toHaveClass(/bg-primary/);
+  await expect.element(collaborateTriggerOpen).not.toHaveClass(/border-primary/);
+  expect(collaborateTriggerOpen.element().querySelector(".lucide-chevron-up")).toBeNull();
 
   const inherited = popup.getByRole("radio", { name: "Use environment default (Adaptive)" });
   const autonomous = popup.getByRole("radio", { name: "Autonomous" });
@@ -195,12 +197,14 @@ it("switches modes and edits a collaboration override from the compact dropdown"
     .toHaveAttribute("href", "/settings/collaboration?machine=test-host");
   await userEvent.click(popup.getByRole("button", { name: "Switch to 4 Neon" }));
   await expect.element(popup).not.toBeInTheDocument();
-  expect(chevron).toHaveStyle({ rotate: "none" });
 
   const collaborateTrigger = screen.getByRole("button", {
     name: "Collaborate mode",
     expanded: false,
   });
+  await expect.element(collaborateTrigger).toHaveClass(/bg-input\/40/);
+  await expect.element(collaborateTrigger).not.toHaveClass(/bg-primary/);
+  await expect.element(collaborateTrigger).not.toHaveClass(/border-primary/);
   const configureHint = page.getByText(
     "Click to configure confirmation policy and default worker.",
   );

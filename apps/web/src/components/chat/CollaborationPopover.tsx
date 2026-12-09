@@ -77,7 +77,10 @@ export function CollaborationPopover(props: CollaborationPopoverProps) {
         {...composerFloatingLayerProps}
       >
         <div className="grid gap-2 py-1">
-          <PopoverTitle>{gt`Interaction mode`}</PopoverTitle>
+          <PopoverTitle>
+            {/* oxlint-disable-next-line shadcn/no-arbitrary-values -- explicit 15px title hierarchy over 13px mode rows */}
+            <span className="text-[15px]">{gt`Interaction mode`}</span>
+          </PopoverTitle>
           <div role="group" aria-label={gt`Interaction mode`} className="grid gap-1">
             {props.modes.map((mode) => {
               const selected = props.interactionMode === mode.value;
@@ -111,7 +114,10 @@ export function CollaborationPopover(props: CollaborationPopoverProps) {
                     )}
                   />
                   <span className="grid min-w-0 flex-1 gap-0.5">
-                    <span className="text-xs font-medium">{mode.label}</span>
+                    {/* oxlint-disable-next-line shadcn/no-arbitrary-values -- explicit 13px mode label between 11px description and 15px title */}
+                    <span className="text-[13px] leading-snug font-normal text-foreground">
+                      {mode.label}
+                    </span>
                     <span className="text-2xs leading-snug text-muted-foreground">
                       {mode.description}
                     </span>

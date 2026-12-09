@@ -3,7 +3,7 @@ import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
-import { ChevronUpIcon, CircleAlertIcon, Code2Icon, ListTodoIcon, UsersIcon } from "lucide-react";
+import { CircleAlertIcon, Code2Icon, ListTodoIcon, UsersIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
 import {
   CollaborationPopover,
@@ -76,27 +76,16 @@ export function ComposerInteractionModeControl(props: {
     (mode) => mode.value !== "plan" || props.supportsPlanMode || props.interactionMode === "plan",
   );
   const activeMode = visibleModes.find((mode) => mode.value === props.interactionMode) ?? modes[0]!;
-  const emphasized = props.interactionMode !== "default";
   const trigger = (
     <ComposerControl
       size={props.size}
-      className={cn(
-        "group/mode gap-1 px-2 @max-[420px]/composer-surface:gap-0.5",
-        emphasized
-          ? "border-primary/35 bg-primary/12 text-foreground shadow-xs [&_svg]:text-primary"
-          : "bg-input/40 text-foreground/85 hover:text-foreground data-popup-open:bg-accent data-popup-open:text-foreground",
-      )}
+      className="bg-input/40 text-foreground/85 hover:text-foreground data-popup-open:bg-accent data-popup-open:text-foreground"
       aria-label={activeMode.accessibleName}
     >
       <ComposerControlIcon icon={activeMode.icon} size={props.size} />
       <span className="@max-[420px]/composer-surface:sr-only" data-composer-control-label>
         {activeMode.label}
       </span>
-      <ComposerControlIcon
-        icon={ChevronUpIcon}
-        size={props.size}
-        className="group-aria-expanded/mode:rotate-180"
-      />
     </ComposerControl>
   );
 
