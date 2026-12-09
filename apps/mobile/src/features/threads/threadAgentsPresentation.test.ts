@@ -106,6 +106,10 @@ describe("resolveSubagentRowPresentation", () => {
 
     expect(row.detail).toBeNull();
     expect(row.statusLabel).toBe("Working");
+    expect(row.specialty).toBeNull();
+    expect(
+      resolveSubagentRowPresentation({ ...base, specialty: "UI verification" }).specialty,
+    ).toBe("UI verification");
   });
 
   it("bounds long result previews without dropping the agent's status", () => {

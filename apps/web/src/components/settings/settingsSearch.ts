@@ -28,6 +28,7 @@ export type SettingsPath =
   | "/settings/keybindings"
   | "/settings/snap-shot"
   | "/settings/providers"
+  | "/settings/collaboration"
   | "/settings/threads"
   | "/settings/browser"
   | "/settings/devices"
@@ -107,6 +108,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/keybindings": msg("Keybindings"),
   "/settings/snap-shot": msg("SnapShots"),
   "/settings/providers": msg("Providers"),
+  "/settings/collaboration": msg("Collaboration"),
   "/settings/threads": msg("Threads"),
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
@@ -155,6 +157,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     heading: msg("Agents"),
     paths: [
       "/settings/providers",
+      "/settings/collaboration",
       "/settings/threads",
       "/settings/browser",
       "/settings/devices",
@@ -1163,6 +1166,24 @@ export const SETTINGS_SEARCH_ITEMS = [
     providerSettingsOnly: true,
   },
   {
+    id: "collaboration-default-planner",
+    title: msg("Default planner"),
+    to: "/settings/collaboration",
+    searchTerms: ["coordinator", "collaborate", "model", "reasoning effort"],
+  },
+  {
+    id: "collaboration-default-worker",
+    title: msg("Default worker"),
+    to: "/settings/collaboration",
+    searchTerms: ["delegation", "subagent", "model", "worktree", "isolation"],
+  },
+  {
+    id: "collaboration-confirmation-policy",
+    title: msg("Default confirmation policy"),
+    to: "/settings/collaboration",
+    searchTerms: ["confirm", "adaptive", "autonomous", "delegate"],
+  },
+  {
     id: "scheduled-tasks",
     title: msg("Scheduled tasks"),
     to: "/settings/scheduled-tasks",
@@ -1588,6 +1609,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/snap-shot": null,
   "/settings/keybindings": null,
   "/settings/providers": null,
+  "/settings/collaboration": null,
   "/settings/threads": null,
   "/settings/browser": null,
   "/settings/devices": null,

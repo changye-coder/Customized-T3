@@ -4,6 +4,7 @@ import { m } from "../i18n/messages";
 import {
   EnvironmentId as EnvironmentIdSchema,
   ModelSelection as ModelSelectionSchema,
+  CollaborationConfirmationPolicy as CollaborationConfirmationPolicySchema,
   ComposerContextId,
   ComposerContextRecord,
   COMPOSER_CONTEXT_MAX_RECORDS,
@@ -14,6 +15,7 @@ import {
   ProviderInteractionMode as ProviderInteractionModeSchema,
   ProviderOptionSelection as ProviderOptionSelectionSchema,
   RuntimeMode as RuntimeModeSchema,
+  type CollaborationConfirmationPolicy,
   type EnvironmentId,
   type ModelSelection,
   type ProjectId,
@@ -454,6 +456,7 @@ export interface ComposerDraft {
   readonly modelSelection?: ModelSelection;
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: ProviderInteractionMode;
+  readonly collaborationPolicy?: CollaborationConfirmationPolicy | null;
   /** `/clear` armed this draft: its next message starts a fresh provider session. */
   readonly freshContext?: boolean;
   readonly workspaceSelection?: ComposerDraftWorkspaceSelection;
@@ -497,6 +500,7 @@ export type ComposerDraftSettingsUpdate = Pick<
   | "modelSelection"
   | "runtimeMode"
   | "interactionMode"
+  | "collaborationPolicy"
   | "freshContext"
   | "workspaceSelection"
   | "project"
@@ -532,6 +536,7 @@ const ComposerDraftSchema = Schema.Struct({
   modelSelection: Schema.optional(ModelSelectionSchema),
   runtimeMode: Schema.optional(RuntimeModeSchema),
   interactionMode: Schema.optional(ProviderInteractionModeSchema),
+  collaborationPolicy: Schema.optional(Schema.NullOr(CollaborationConfirmationPolicySchema)),
   freshContext: Schema.optional(Schema.Boolean),
   workspaceSelection: Schema.optional(ComposerDraftWorkspaceSelectionSchema),
   project: Schema.optional(ComposerDraftProjectSchema),
@@ -716,6 +721,7 @@ function isEmptyDraft(draft: ComposerDraft): boolean {
     draft.modelSelection === undefined &&
     draft.runtimeMode === undefined &&
     draft.interactionMode === undefined &&
+    draft.collaborationPolicy === undefined &&
     draft.freshContext !== true &&
     draft.workspaceSelection === undefined
   );
@@ -783,6 +789,7 @@ export function decodePersistedComposerState(value: unknown): {
               draft.attachments.length === 0 &&
               draft.runtimeMode === undefined &&
               draft.interactionMode === undefined &&
+              draft.collaborationPolicy === undefined &&
               draft.workspaceSelection === undefined
               ? { ...draft, modelSelection: undefined }
               : draft,
@@ -1284,12 +1291,14 @@ export async function removeDeliveredCloudQueuedMessage(
         archived.modelSelection,
         archived.runtimeMode,
         archived.interactionMode,
+        archived.collaborationPolicy,
         archived.creation,
       ]) !==
       JSON.stringify([
         message.modelSelection,
         message.runtimeMode,
         message.interactionMode,
+        message.collaborationPolicy,
         message.creation,
       ])
     )
@@ -1305,6 +1314,8 @@ export async function removeDeliveredCloudQueuedMessage(
         (editor.runtimeMode !== undefined && editor.runtimeMode !== message.runtimeMode) ||
         (editor.interactionMode !== undefined &&
           editor.interactionMode !== message.interactionMode) ||
+        (editor.collaborationPolicy !== undefined &&
+          editor.collaborationPolicy !== message.collaborationPolicy) ||
         (editor.workspaceSelection !== undefined &&
           (editor.workspaceSelection.mode !== message.creation?.workspaceMode ||
             editor.workspaceSelection.branch !== message.creation?.branch ||
@@ -1758,6 +1769,7 @@ export function clearComposerDraftContentState(
   draftKey: string,
   options?: {
     readonly clearModelSelection?: boolean;
+    readonly clearInteractionSettings?: boolean;
     readonly clearWorkspaceSelection?: boolean;
   },
 ): Record<string, ComposerDraft> {
@@ -1769,6 +1781,8 @@ export function clearComposerDraftContentState(
     importedShareIds: _importedShareIds,
     context: _context,
     modelSelection,
+    interactionMode,
+    collaborationPolicy,
     workspaceSelection,
     project: _project,
     ...retained
@@ -1776,6 +1790,12 @@ export function clearComposerDraftContentState(
   const draft = {
     ...retained,
     ...(options?.clearModelSelection || modelSelection === undefined ? {} : { modelSelection }),
+    ...(options?.clearInteractionSettings || interactionMode === undefined
+      ? {}
+      : { interactionMode }),
+    ...(options?.clearInteractionSettings || collaborationPolicy === undefined
+      ? {}
+      : { collaborationPolicy }),
     ...(options?.clearWorkspaceSelection || workspaceSelection === undefined
       ? {}
       : { workspaceSelection }),
@@ -1935,6 +1955,7 @@ export function sameComposerDraftState(a: ComposerDraft, b: ComposerDraft): bool
     a.modelSelection === b.modelSelection &&
     a.runtimeMode === b.runtimeMode &&
     a.interactionMode === b.interactionMode &&
+    a.collaborationPolicy === b.collaborationPolicy &&
     a.freshContext === b.freshContext &&
     a.workspaceSelection === b.workspaceSelection
   );
@@ -1965,6 +1986,7 @@ export function undoComposerDraftMergeState(
       | "modelSelection"
       | "runtimeMode"
       | "interactionMode"
+      | "collaborationPolicy"
       | "freshContext"
       | "workspaceSelection",
   >(
@@ -1986,6 +2008,7 @@ export function undoComposerDraftMergeState(
     modelSelection: undoSetting("modelSelection"),
     runtimeMode: undoSetting("runtimeMode"),
     interactionMode: undoSetting("interactionMode"),
+    collaborationPolicy: undoSetting("collaborationPolicy"),
     freshContext: undoSetting("freshContext"),
     workspaceSelection: undoSetting("workspaceSelection"),
   };
@@ -2021,6 +2044,7 @@ export function clearComposerDraftContent(
   draftKey: string,
   options?: {
     readonly clearModelSelection?: boolean;
+    readonly clearInteractionSettings?: boolean;
     readonly clearWorkspaceSelection?: boolean;
     // Defer sweeping during enqueue; rollback can briefly remove ownership before restoring attachments.
     readonly deferAttachmentCleanup?: boolean;
@@ -2239,7 +2263,7 @@ export const composerDraftUploadSourcesAtom = Atom.make((get): ComposerDraftUplo
 
 type ComposerDraftSettings = Pick<
   ComposerDraft,
-  "modelSelection" | "runtimeMode" | "interactionMode" | "freshContext"
+  "modelSelection" | "runtimeMode" | "interactionMode" | "collaborationPolicy" | "freshContext"
 >;
 const EMPTY_DRAFT_SETTINGS: ComposerDraftSettings = {};
 const composerDraftSettingsAtom = Atom.family((draftKey: string) =>
@@ -2249,6 +2273,7 @@ const composerDraftSettingsAtom = Atom.family((draftKey: string) =>
       modelSelection: draft.modelSelection,
       runtimeMode: draft.runtimeMode,
       interactionMode: draft.interactionMode,
+      collaborationPolicy: draft.collaborationPolicy,
       freshContext: draft.freshContext,
     };
   }).pipe(
@@ -2257,6 +2282,7 @@ const composerDraftSettingsAtom = Atom.family((draftKey: string) =>
         a.modelSelection === b.modelSelection &&
         a.runtimeMode === b.runtimeMode &&
         a.interactionMode === b.interactionMode &&
+        a.collaborationPolicy === b.collaborationPolicy &&
         a.freshContext === b.freshContext,
     ),
   ),

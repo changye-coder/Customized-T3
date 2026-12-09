@@ -31,6 +31,7 @@ type SubagentRowSubagent = Pick<
   | "driver"
   | "providerInstanceId"
   | "title"
+  | "specialty"
   | "prompt"
   | "status"
   | "progress"
@@ -94,6 +95,14 @@ export function SubagentRow(props: {
             <SymbolView name="chevron.right" size={12} tintColorClassName="accent-icon-subtle" />
           ) : null}
         </View>
+        {presentation.specialty ? (
+          <Text
+            numberOfLines={1}
+            className="max-w-full self-start overflow-hidden rounded-md bg-subtle px-1.5 py-0.5 text-xs text-foreground-muted"
+          >
+            {presentation.specialty}
+          </Text>
+        ) : null}
         <SubagentMetadata environmentId={props.environmentId} subagent={props.subagent} />
         {detail ? (
           <Text

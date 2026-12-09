@@ -3,6 +3,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
+import { resolveProviderInteractionMode } from "../../lib/threadInteractionMode";
 import { buildProjectThreadStartTurnInput } from "../../lib/projectThreadStartTurn";
 import { useWorktreeSetup } from "./use-worktree-setup";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
@@ -762,14 +763,19 @@ function ThreadRouteContent(
   const routeConnectionError = routeEnvironmentRuntime
     ? runtimeConnectionErrorText(routeEnvironmentRuntime, m)
     : null;
-  const selectedThreadWithDraftSettings = selectedThread
-    ? {
-        ...selectedThread,
-        modelSelection: composer.modelSelection ?? selectedThread.modelSelection,
-        runtimeMode: composer.runtimeMode ?? selectedThread.runtimeMode,
-        interactionMode: composer.interactionMode ?? selectedThread.interactionMode,
-      }
-    : null;
+  const selectedThreadWithDraftSettings = (() => {
+    if (!selectedThread) return null;
+    const { collaborationPolicy: storedPolicy, ...thread } = selectedThread;
+    const policy =
+      composer.collaborationPolicy === undefined ? storedPolicy : composer.collaborationPolicy;
+    return {
+      ...thread,
+      modelSelection: composer.modelSelection ?? thread.modelSelection,
+      runtimeMode: composer.runtimeMode ?? thread.runtimeMode,
+      interactionMode: composer.interactionMode ?? thread.interactionMode,
+      ...(policy == null ? {} : { collaborationPolicy: policy }),
+    };
+  })();
 
   const usesNativeHeaderGlass = NATIVE_LIQUID_GLASS_SUPPORTED;
   const delegatedFrom = selectedThread?.delegatedFrom ?? null;
@@ -953,7 +959,17 @@ function ThreadRouteContent(
       resumableRunId: composer.resumableRunId,
       queueHeld: composer.queueHeld,
       runtimeMode: composer.runtimeMode ?? selectedThread.runtimeMode,
-      interactionMode: composer.interactionMode ?? selectedThread.interactionMode,
+      interactionMode: resolveProviderInteractionMode(
+        routeEnvironmentRuntime?.serverConfig?.providers.find(
+          (provider) =>
+            provider.instanceId ===
+            (composer.modelSelection ?? selectedThread.modelSelection).instanceId,
+        ),
+        composer.interactionMode ?? selectedThread.interactionMode,
+      ),
+      ...(composer.collaborationPolicy === undefined
+        ? {}
+        : { collaborationPolicy: composer.collaborationPolicy }),
       modelSelection: composer.modelSelection,
       messageId: MessageId.make(uuidv4()),
       createdAt: new Date().toISOString(),
@@ -1215,6 +1231,9 @@ function ThreadRouteContent(
         modelSelection: selectedThread.modelSelection,
         runtimeMode: selectedThread.runtimeMode,
         interactionMode: selectedThread.interactionMode,
+        ...(selectedThread.collaborationPolicy === undefined
+          ? {}
+          : { collaborationPolicy: selectedThread.collaborationPolicy }),
         workspaceMode: "local",
         branch: null,
         worktreePath: null,

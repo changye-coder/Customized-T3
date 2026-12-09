@@ -116,6 +116,8 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   // A custom OpenAI-compatible endpoint has no brand: show its name, marked with the protocol.
   const isCustomEndpoint = props.driverKind === "openaiCompatible";
   const customIconDataUrl = resolveCustomProviderIconDataUrl(props.acpRegistryIconUrl);
+  const hasCustomIcon = customIconDataUrl !== null;
+  const showBadge = props.showBadge && (hasCustomIcon ? Boolean(accentColor) : !isCustomEndpoint);
   const acpRegistryIconUrl = resolveProviderInstanceAcpRegistryIconUrl({
     driverKind: props.driverKind,
     agentId: props.acpRegistryAgentId,
@@ -186,21 +188,31 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
           {providerInstanceInitials(props.displayName)}
         </span>
       )}
-      {isCustomEndpoint && customIconDataUrl === null ? null : props.showBadge ? (
+      {showBadge ? (
         <span
           className={cn(
-            "pointer-events-none absolute right-0 bottom-0 z-10 flex h-3.5 min-w-3.5 items-center justify-center rounded-full border px-0.5 text-4xs font-semibold leading-none shadow-sm",
-            accentColor
-              ? "bg-(--provider-accent) text-(--provider-accent-foreground)"
-              : "bg-card text-muted-foreground",
-            props.size === "compact" &&
-              "right-[-0.1875rem] bottom-[-0.1875rem] h-3 min-w-3 px-0.5 text-5xs",
-            props.badgeClassName,
+            "pointer-events-none absolute z-10 rounded-full border",
+            hasCustomIcon
+              ? [
+                  "-right-0.5 -bottom-0.5 bg-(--provider-accent)",
+                  props.size === "compact" ? "size-1.5" : "size-2",
+                ]
+              : [
+                  "right-0 bottom-0 flex h-3.5 min-w-3.5 items-center justify-center px-0.5 text-4xs font-semibold leading-none shadow-sm",
+                  accentColor
+                    ? "bg-(--provider-accent) text-(--provider-accent-foreground)"
+                    : "bg-card text-muted-foreground",
+                  props.size === "compact" &&
+                    "right-[-0.1875rem] bottom-[-0.1875rem] h-3 min-w-3 px-0.5 text-5xs",
+                  props.badgeClassName,
+                ],
           )}
           style={{ borderColor: indicatorBackground }}
           aria-hidden
         >
-          {badgeContent === "initials" ? providerInstanceInitials(props.displayName) : null}
+          {!hasCustomIcon && badgeContent === "initials"
+            ? providerInstanceInitials(props.displayName)
+            : null}
         </span>
       ) : null}
     </span>

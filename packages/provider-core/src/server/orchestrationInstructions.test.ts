@@ -1,6 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
+import { ProviderInstanceId } from "@t3tools/contracts";
 
 import {
+  buildCollaborationModeInstructions,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
@@ -8,6 +10,63 @@ import {
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
+
+describe("Collaborate mode instructions", () => {
+  it.each([
+    ["confirm", "Wait for the user's confirmation"],
+    ["adaptive", "Delegate clear, bounded tasks directly"],
+    ["autonomous", "Pause only for a hard external blocker"],
+  ] as const)(
+    "includes the %s policy and worker discovery guidance",
+    (confirmationPolicy, rule) => {
+      const instructions = buildCollaborationModeInstructions({
+        confirmationPolicy,
+        defaultWorker: null,
+      });
+      assert.include(instructions, rule);
+      assert.include(instructions, "No default worker is configured");
+      assert.include(instructions, "`orchestrator_capabilities`");
+      assert.include(instructions, "`delegate_task`");
+      assert.include(instructions, "delegate broad codebase exploration or multi-file searches");
+    },
+  );
+
+  it("includes the configured selection and bounds the instruction size", () => {
+    const instructions = buildCollaborationModeInstructions({
+      confirmationPolicy: "autonomous",
+      defaultWorker: {
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("worker"),
+          model: "worker-model",
+          options: [
+            { id: "effort", value: "high" },
+            { id: "custom", value: "界".repeat(4_000) },
+          ],
+        },
+        isolation: "worktree",
+      },
+    });
+    assert.include(instructions, 'providerInstanceId "worker"');
+    assert.include(instructions, 'model "worker-model"');
+    assert.include(instructions, '"id":"effort","value":"high"');
+    assert.include(instructions, "isolation worktree");
+    assert.isBelow(new TextEncoder().encode(instructions).length, 4_000);
+  });
+
+  it("uses default ACP instructions for Collaborate mode", () => {
+    const state = { interactionMode: "default", hasT3Mcp: false, hasDeviceTools: false } as const;
+    const prompt = "Update the documentation.";
+    const collaborate = { ...state, interactionMode: "collaborate" as const };
+    assert.equal(
+      t3AcpPromptWithInstructions({ prompt, state: collaborate }),
+      t3AcpPromptWithInstructions({ prompt, state }),
+    );
+    assert.equal(
+      t3AcpPromptWithInstructions({ prompt, state: collaborate, previousState: state }),
+      prompt,
+    );
+  });
+});
 
 describe("T3 device instructions", () => {
   it("route device work through device_open and give Claude the line that loads the tools", () => {

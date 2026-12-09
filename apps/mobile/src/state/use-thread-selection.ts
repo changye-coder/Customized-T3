@@ -75,6 +75,9 @@ function threadDetailToShell(
     modelSelection: thread.modelSelection,
     runtimeMode: thread.runtimeMode,
     interactionMode: thread.interactionMode,
+    ...(thread.collaborationPolicy === undefined
+      ? {}
+      : { collaborationPolicy: thread.collaborationPolicy }),
     branch: thread.branch,
     worktreePath: thread.worktreePath,
     linkedPullRequest: thread.linkedPullRequest ?? null,

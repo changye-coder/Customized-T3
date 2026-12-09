@@ -69,7 +69,8 @@ describe("resumeThread", () => {
     await resumeThread({
       ...base,
       runtimeMode: "approval-required",
-      interactionMode: "plan",
+      interactionMode: "collaborate",
+      collaborationPolicy: "adaptive",
       resumableRunId: runId,
       queueHeld: false,
     });
@@ -79,6 +80,11 @@ describe("resumeThread", () => {
       "setInteractionMode",
       "startTurn",
     ]);
+    expect(calls[1]?.input).toMatchObject({
+      interactionMode: "collaborate",
+      collaborationPolicy: "adaptive",
+    });
+    expect(calls[2]?.input).toMatchObject({ interactionMode: "collaborate" });
   });
 
   it("resumes a held queue directly when no run needs continuing", async () => {

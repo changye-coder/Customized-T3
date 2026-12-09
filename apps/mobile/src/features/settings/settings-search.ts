@@ -130,6 +130,12 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`steer`,
     msg({ context: "settings search keyword" })`while the agent is running`,
   ],
+  SettingsCollaboration: [
+    msg("Default planner model"),
+    msg("Default worker model"),
+    msg("Default worker isolation"),
+    msg("Default confirmation policy"),
+  ],
   SettingsArchive: [
     msg({ context: "settings search keyword" })`archive`,
     msg({ context: "settings search keyword" })`archived`,

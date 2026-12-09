@@ -4,6 +4,7 @@ import { m } from "~/i18n/messages";
 import {
   type EnvironmentId,
   type ModelSelection,
+  type CollaborationConfirmationPolicy,
   type ProviderInteractionMode,
   type RuntimeMode,
   type ThreadId,
@@ -99,6 +100,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     targets,
     sendSnapshot,
     interactionMode: callInteractionMode,
+    collaborationPolicy,
     createdAt,
     attachmentsPromise,
     usesAttachmentUploads,
@@ -114,6 +116,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     readonly targets: ReadonlyArray<MultipleModelTarget>;
     readonly sendSnapshot: ComposerSendSnapshot;
     readonly interactionMode?: ProviderInteractionMode;
+    readonly collaborationPolicy?: CollaborationConfirmationPolicy;
     readonly createdAt: string;
     readonly attachmentsPromise: ReturnType<typeof prepareTurnAttachments>;
     readonly usesAttachmentUploads: boolean;
@@ -201,6 +204,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                       modelSelection: target.selection,
                       runtimeMode,
                       interactionMode: resolvedInteractionMode,
+                      ...(collaborationPolicy === undefined ? {} : { collaborationPolicy }),
                       branch,
                       worktreePath: null,
                       createdAt: createdAt,

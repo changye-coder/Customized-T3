@@ -21,6 +21,7 @@ import {
   type ProjectScript,
   type ProjectTrackedFolder,
   type ProviderApprovalDecision,
+  type CollaborationConfirmationPolicy,
   type ProviderInteractionMode,
   type ProviderUserInputAnswers,
   type RunId,
@@ -101,6 +102,7 @@ export interface CreateThreadInput extends CommandMetadata {
   readonly modelSelection: ModelSelection;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
+  readonly collaborationPolicy?: CollaborationConfirmationPolicy;
   readonly branch: string | null;
   readonly worktreePath: string | null;
 }
@@ -169,6 +171,7 @@ export interface SetThreadRuntimeModeInput extends ThreadCommandInput {
 
 export interface SetThreadInteractionModeInput extends ThreadCommandInput {
   readonly interactionMode: ProviderInteractionMode;
+  readonly collaborationPolicy?: CollaborationConfirmationPolicy | null;
 }
 
 export interface SetThreadToolOverridesInput extends ThreadCommandInput {
@@ -182,6 +185,7 @@ interface StartThreadBootstrap {
     readonly modelSelection: ModelSelection;
     readonly runtimeMode: RuntimeMode;
     readonly interactionMode: ProviderInteractionMode;
+    readonly collaborationPolicy?: CollaborationConfirmationPolicy;
     readonly branch: string | null;
     readonly worktreePath: string | null;
     readonly createdAt: string;
@@ -542,6 +546,9 @@ export const createThread = Effect.fn("EnvironmentCommands.createThread")(functi
     modelSelection: input.modelSelection,
     runtimeMode: input.runtimeMode,
     interactionMode: input.interactionMode,
+    ...(input.collaborationPolicy === undefined
+      ? {}
+      : { collaborationPolicy: input.collaborationPolicy }),
     branch: input.branch,
     worktreePath: input.worktreePath,
   });
@@ -801,6 +808,9 @@ export const setThreadInteractionMode = Effect.fn("EnvironmentCommands.setThread
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
       interactionMode: input.interactionMode,
+      ...(input.collaborationPolicy === undefined
+        ? {}
+        : { collaborationPolicy: input.collaborationPolicy }),
     });
   },
 );
@@ -876,6 +886,9 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       modelSelection: input.modelSelection ?? thread.modelSelection,
       runtimeMode: input.runtimeMode,
       interactionMode: input.interactionMode,
+      ...(bootstrap?.collaborationPolicy === undefined
+        ? {}
+        : { collaborationPolicy: bootstrap.collaborationPolicy }),
       workspaceStrategy,
       initialMessage: {
         messageId: input.message.messageId,

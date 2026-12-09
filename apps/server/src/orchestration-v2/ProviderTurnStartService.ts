@@ -18,6 +18,7 @@ import {
   type OrchestrationV2RunAttempt,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
+  isDelegatedAppThread,
   isDeliveredProviderTurn,
   parseGoalCommand,
   RunId,
@@ -69,6 +70,7 @@ import {
   historicalMessage,
   latestNativeContextUsage,
 } from "@t3tools/provider-core/server/handoffBudget";
+import { buildCollaborationModeInstructions } from "@t3tools/provider-core/server/orchestrationInstructions";
 import {
   deliverContextHandoffs,
   isSlashCommandMessage,
@@ -429,6 +431,7 @@ export const layer: Layer.Layer<
     const projects = yield* ProjectService.ProjectService;
     const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
+    const serverSettings = yield* ServerSettings.ServerSettingsService;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
@@ -1372,6 +1375,19 @@ export const layer: Layer.Layer<
         }),
       );
       const slashCommand = isSlashCommandMessage(providerMessage);
+      let collaborationInstructions = "";
+      if (
+        !slashCommand &&
+        projection.thread.interactionMode === "collaborate" &&
+        !isDelegatedAppThread(projection.thread)
+      ) {
+        const { collaboration } = yield* serverSettings.getSettings;
+        collaborationInstructions = buildCollaborationModeInstructions({
+          confirmationPolicy:
+            projection.thread.collaborationPolicy ?? collaboration.confirmationPolicy,
+          defaultWorker: collaboration.defaultWorker,
+        });
+      }
       const goalDriver =
         session.driver === "codex" ||
         session.driver === "claudeAgent" ||
@@ -1580,7 +1596,10 @@ export const layer: Layer.Layer<
             return handoffBudget({
               tokenCap,
               modelContextWindow,
-              userText: restartNote === "" ? userText : `${restartNote}\n\n${userText}`,
+              userText: withInlineContext(
+                collaborationInstructions,
+                restartNote === "" ? userText : `${restartNote}\n\n${userText}`,
+              ),
               attachments: providerMessage.attachments,
               providerThread: budgetProviderThread,
               nativeContextEstimate:
@@ -2558,7 +2577,13 @@ export const layer: Layer.Layer<
           // A resume that must be prompted still needs a request, or the agent has nothing to do.
           const requestText =
             turnInput.resume && prompted && userText === "" ? RESUME_PROMPT : userText;
-          const text = slashCommand ? userText : withInlineContext(context, requestText);
+          const inlineContext =
+            compact || collaborationInstructions === ""
+              ? context
+              : context === ""
+                ? collaborationInstructions
+                : `${collaborationInstructions}\n\n${context}`;
+          const text = slashCommand ? userText : withInlineContext(inlineContext, requestText);
           const operation =
             turnInput.resume && !prompted
               ? (session.resumeTurn?.({ ...resumeInput, messageId: resumeMessage.messageId }) ??
@@ -2753,9 +2778,10 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      const deliverySession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+      const deliverySession =
+        carriesPendingContext || collaborationInstructions !== ""
+          ? makeDeliverySession(session, startWithHandoffs)
+          : session;
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,
