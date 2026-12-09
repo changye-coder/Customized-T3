@@ -52,9 +52,18 @@ describe("normalizeProviderAccentColor", () => {
 describe("providerAccentForegroundColor", () => {
   it.each([
     ["#b5f23d", "#000000"],
+    ["#facc15", "#000000"],
+    ["#fde047", "#000000"],
+    ["#e5e7eb", "#000000"],
+    ["#ffffff", "#000000"],
+    ["#3b82f6", "#ffffff"],
     ["#2563eb", "#ffffff"],
-    ["#777777", "#000000"],
-  ])("chooses the higher WCAG contrast foreground for %s", (accent, foreground) => {
+    ["#ef4444", "#ffffff"],
+    ["#10b981", "#ffffff"],
+    ["#8b5cf6", "#ffffff"],
+    ["#777777", "#ffffff"],
+    ["#123456", "#ffffff"],
+  ])("chooses the badge foreground for %s", (accent, foreground) => {
     expect(providerAccentForegroundColor(accent)).toBe(foreground);
   });
 });

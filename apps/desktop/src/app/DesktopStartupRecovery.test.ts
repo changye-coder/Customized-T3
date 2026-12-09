@@ -108,6 +108,9 @@ it.effect.each([
       const checked = yield* Deferred.make<void>();
       const remembered = yield* Deferred.make<void>();
       const shouldRecover = !visible || !started;
+      const hasPreviousVersion = visible || started;
+      const openedRelease = yield* Deferred.make<string>();
+      let navigate: ((event: { preventDefault: () => void }, url: string) => void) | undefined;
       const closed = Promise.withResolvers<void>();
       const loaded: string[] = [];
       const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
@@ -132,7 +135,12 @@ it.effect.each([
           return Promise.resolve();
         },
         once: () => {},
-        webContents: { setWindowOpenHandler: () => {}, on: () => {} },
+        webContents: {
+          setWindowOpenHandler: () => {},
+          on: (_event: string, listener: typeof navigate) => {
+            navigate = listener;
+          },
+        },
       } as unknown as Electron.BrowserWindow;
       const state = yield* DesktopState.DesktopState;
       if (started) yield* SubscriptionRef.set(state.primaryBackendStartup, { _tag: "Ready" });
@@ -140,7 +148,7 @@ it.effect.each([
         Effect.provide(
           Layer.mergeAll(
             FileSystem.layerNoop({
-              readFileString: () => Effect.succeed("0.1.2"),
+              readFileString: () => Effect.succeed(hasPreviousVersion ? "0.1.2" : ""),
               writeFileString: () => Deferred.succeed(remembered, undefined).pipe(Effect.asVoid),
             }),
             Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
@@ -155,10 +163,10 @@ it.effect.each([
                   appListeners.set(event, listener);
                 }),
             } as unknown as ElectronApp.ElectronApp["Service"]),
-            Layer.succeed(
-              ElectronShell.ElectronShell,
-              {} as ElectronShell.ElectronShell["Service"],
-            ),
+            Layer.succeed(ElectronShell.ElectronShell, {
+              openExternal: (url: string) =>
+                Deferred.succeed(openedRelease, url).pipe(Effect.asVoid),
+            } as ElectronShell.ElectronShell["Service"]),
             Layer.succeed(ElectronTheme.ElectronTheme, {
               shouldUseDarkColors: Effect.succeed(false),
             } as ElectronTheme.ElectronTheme["Service"]),
@@ -187,7 +195,17 @@ it.effect.each([
       yield* Deferred.await(checked);
       expect(loaded.length).toBe(shouldRecover ? 1 : 0);
       if (shouldRecover) {
-        expect(decodeURIComponent(loaded[0]!)).toContain("Failure details");
+        const html = decodeURIComponent(loaded[0]!);
+        expect(html).toContain("Failure details");
+        expect(html).toContain("<title>J3 Code could not start</title>");
+        if (!hasPreviousVersion) {
+          expect(html).toContain('href="https://startup-recovery.invalid/releases"');
+          expect(navigate).toBeDefined();
+          navigate!({ preventDefault: () => {} }, "https://startup-recovery.invalid/releases");
+          expect(yield* Deferred.await(openedRelease)).toBe(
+            "https://github.com/changye-coder/Customized-T3/releases",
+          );
+        }
         if (closeMain) yield* Ref.set(mainRef, Option.none());
         yield* SubscriptionRef.set(state.primaryBackendStartup, { _tag: "Ready" });
         yield* Deferred.await(remembered);

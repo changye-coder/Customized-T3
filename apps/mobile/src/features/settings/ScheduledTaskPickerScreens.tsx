@@ -143,8 +143,9 @@ export function ScheduledTaskBranchPickerRouteScreen() {
     cwd: project?.workspaceRoot ?? null,
     query: debouncedQuery,
   });
-  const visibleBranches = branches.refs.filter(
-    (branch) => !branch.isRemote && branch.name.toLowerCase().includes(query.trim().toLowerCase()),
+  const normalizedQuery = query.trim().toLowerCase();
+  const visibleBranches = branches.refs.filter((branch) =>
+    branch.name.toLowerCase().includes(normalizedQuery),
   );
 
   if (!editor) return <MissingTaskDraft />;

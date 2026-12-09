@@ -6,6 +6,9 @@ import { page, userEvent } from "vite-plus/test/browser";
 const mocks = vi.hoisted(() => ({
   resolvedQueries: new Set<string>(),
   refreshLocalStatus: vi.fn(),
+  refs: [] as VcsRef[],
+  nextCursor: null as number | null,
+  loadNext: vi.fn(),
 }));
 const statusAtom = Atom.make<AsyncResult.AsyncResult<unknown, never>>(
   AsyncResult.initial(true),
@@ -24,7 +27,13 @@ vi.mock(import("../state/use-atom-command"), () => ({
 }));
 
 const REFS: VcsRef[] = ["develop", "main", "origin/main", "origin/feature/main-nav"].map(
-  (name) => ({ name, current: false, isDefault: false, worktreePath: null }),
+  (name) => ({
+    name,
+    current: false,
+    isDefault: false,
+    worktreePath: null,
+    isRemote: name.startsWith("origin/"),
+  }),
 );
 
 // Like the real hook, a pending query keeps showing the last answered query's refs.
@@ -35,7 +44,7 @@ vi.mock(import("../state/queries"), async (original) => ({
     const resolved = mocks.resolvedQueries.has(query);
     const shownQuery = resolved ? query : [...mocks.resolvedQueries].at(-1);
     const refs =
-      shownQuery === undefined ? [] : REFS.filter((ref) => ref.name.includes(shownQuery));
+      shownQuery === undefined ? [] : mocks.refs.filter((ref) => ref.name.includes(shownQuery));
     return {
       data:
         shownQuery === undefined
@@ -44,8 +53,8 @@ vi.mock(import("../state/queries"), async (original) => ({
               refs,
               isRepo: true,
               hasPrimaryRemote: true,
-              nextCursor: null,
-              totalCount: refs.length,
+              nextCursor: mocks.nextCursor,
+              totalCount: refs.length + (mocks.nextCursor === null ? 0 : 1),
             },
       refs,
       error: null,
@@ -53,7 +62,7 @@ vi.mock(import("../state/queries"), async (original) => ({
       isLoadingFirstPage: !resolved,
       isFetchingNextPage: false,
       refresh: () => {},
-      loadNext: () => {},
+      loadNext: mocks.loadNext,
     };
   },
 }));
@@ -66,6 +75,9 @@ import { WorktreeBaseBranchPicker } from "./WorktreeBaseBranchPicker";
 function setup() {
   mocks.resolvedQueries = new Set([""]);
   mocks.refreshLocalStatus.mockReset();
+  mocks.refs = REFS;
+  mocks.nextCursor = null;
+  mocks.loadNext.mockReset();
   appAtomRegistry.set(statusAtom, AsyncResult.initial(true));
 }
 
@@ -102,6 +114,9 @@ describe("WorktreeBaseBranchPicker", () => {
       await expect
         .element(page.getByRole("option", { name: "main", exact: true }))
         .toHaveAttribute("data-highlighted");
+      await expect.element(page.getByText("Local branches", { exact: true })).toBeVisible();
+      await expect.element(page.getByText("Remote branches", { exact: true })).toBeVisible();
+      expect(page.getByRole("option").all()).toHaveLength(3);
       await userEvent.keyboard(keys);
       expect(onValueChange).toHaveBeenCalledExactlyOnceWith(selected);
     },
@@ -124,15 +139,59 @@ describe("WorktreeBaseBranchPicker", () => {
     await userEvent.click(screen.getByRole("combobox"));
     await expect.element(page.getByRole("option", { name: "develop" })).toBeInTheDocument();
 
-    await userEvent.type(page.getByPlaceholder("Search refs..."), "main");
+    await userEvent.type(page.getByPlaceholder("Search refs..."), "origin/main");
     await screen.rerender(picker());
 
     await expect.element(page.getByRole("option", { name: "develop" })).not.toBeInTheDocument();
+    await expect.element(page.getByText("Local branches", { exact: true })).not.toBeInTheDocument();
+    await expect.element(page.getByText("Remote branches", { exact: true })).toBeVisible();
     await expect
-      .element(page.getByRole("option", { name: "main", exact: true }))
+      .element(page.getByRole("option", { name: /origin\/\s*main/ }))
       .toHaveAttribute("data-highlighted");
     await userEvent.keyboard("{Enter}");
-    expect(onValueChange).toHaveBeenCalledExactlyOnceWith("main");
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith("origin/main");
+  });
+
+  it("loads the next page after scrolling past the local and remote headings", async () => {
+    setup();
+    const onValueChange = vi.fn();
+    mocks.refs = [
+      ...Array.from({ length: 24 }, (_, index) => ({
+        name: `local-${index}`,
+        current: false,
+        isDefault: false,
+        worktreePath: null,
+      })),
+      ...REFS,
+    ];
+    mocks.nextCursor = mocks.refs.length;
+    const picker = () => (
+      <WorktreeBaseBranchPicker
+        environmentId={EnvironmentId.make("primary")}
+        cwd="/repo"
+        value=""
+        onValueChange={onValueChange}
+        startFromOrigin={false}
+        onStartFromOriginChange={() => {}}
+      />
+    );
+    await using screen = await render(picker());
+    await userEvent.click(screen.getByRole("combobox"));
+
+    const first = page.getByRole("option", { name: "local-0", exact: true });
+    await expect.element(first).toBeVisible();
+    expect(mocks.loadNext).not.toHaveBeenCalled();
+    await userEvent.wheel(first, { delta: { y: 1_500 } });
+    await expect.poll(() => mocks.loadNext.mock.calls.length).toBeGreaterThan(0);
+
+    mocks.refs = [
+      ...mocks.refs,
+      { name: "origin/next", current: false, isDefault: false, worktreePath: null, isRemote: true },
+    ];
+    mocks.nextCursor = null;
+    await screen.rerender(picker());
+    await userEvent.click(page.getByRole("option", { name: /origin\/\s*next/ }));
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith("origin/next");
   });
 
   it("stays closed after being disabled while open", async () => {

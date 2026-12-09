@@ -78,6 +78,9 @@ export const hydrateCachedProvider = (input: {
   const { message: _fallbackMessage, ...fallbackWithoutMessage } = input.fallbackProvider;
   const hydratedProvider: ServerProvider = {
     ...fallbackWithoutMessage,
+    ...(input.fallbackProvider.iconUrl === undefined && input.cachedProvider.iconUrl !== undefined
+      ? { iconUrl: input.cachedProvider.iconUrl }
+      : {}),
     models: mergeProviderModels(input.fallbackProvider.models, input.cachedProvider.models),
     installed: input.cachedProvider.installed,
     version: input.cachedProvider.version,
