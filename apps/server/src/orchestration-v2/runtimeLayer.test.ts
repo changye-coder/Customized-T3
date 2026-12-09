@@ -3008,6 +3008,149 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     }),
   );
 
+  it.effect("records message-mode questions and delivers an answer after the run ends", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const threadId = ThreadId.make("runtime-record-question");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("runtime-record-question:create"),
+        createdBy: "user",
+        creationSource: "web",
+        threadId,
+        projectId: ProjectId.make("runtime-record-question-project"),
+        title: "Confirm the plan",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: process.cwd(),
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("runtime-record-question:prompt"),
+        createdBy: "user",
+        creationSource: "web",
+        threadId,
+        messageId: MessageId.make("runtime-record-question:prompt"),
+        text: "Ask me to confirm the plan.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0];
+      if (!run?.rootNodeId) return yield* Effect.die("Expected a run with a root node.");
+      const requestId = RuntimeRequestId.make("runtime-record-question:request");
+      const itemId = TurnItemId.make("runtime-record-question:card");
+      const confirmation = {
+        type: "user_input_request.record",
+        commandId: CommandId.make("runtime-record-question:ask"),
+        threadId,
+        runId: run.id,
+        nodeId: run.rootNodeId,
+        requestId,
+        turnItemId: itemId,
+        questions: [
+          {
+            id: "plan",
+            header: "Plan",
+            question: "Continue with the plan?",
+            options: [{ label: "Continue", description: "Approve the plan." }],
+          },
+        ],
+      } satisfies Extract<
+        Parameters<typeof orchestrator.dispatch>[0],
+        { type: "user_input_request.record" }
+      >;
+      yield* orchestrator.dispatch(confirmation);
+      const dismissedRequestId = RuntimeRequestId.make("runtime-record-question:dismissible");
+      const dismissedItemId = TurnItemId.make("runtime-record-question:dismissible-card");
+      yield* orchestrator.dispatch({
+        ...confirmation,
+        commandId: CommandId.make("runtime-record-question:ask-another"),
+        requestId: dismissedRequestId,
+        turnItemId: dismissedItemId,
+      });
+      const duplicate = yield* orchestrator.dispatch({
+        ...confirmation,
+        commandId: CommandId.make("runtime-record-question:retry"),
+      });
+      assert.deepEqual(duplicate.storedEvents, []);
+
+      // Simulate the asking agent ending its turn before the user responds.
+      yield* outbox.cancelUnsettled({
+        threadId,
+        effectTypes: ["provider-turn.start"],
+        reason: "The asking turn is completed by the fixture.",
+      });
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        commandId: CommandId.make("runtime-record-question:turn-end"),
+        events: [
+          {
+            id: EventId.make("runtime-record-question:turn-end"),
+            type: "run.updated",
+            threadId,
+            runId: run.id,
+            occurredAt: now,
+            payload: { ...run, status: "completed", startedAt: now, completedAt: now },
+          },
+        ],
+      });
+      const pending = yield* orchestrator.getThreadProjection(threadId);
+      const request = pending.runtimeRequests.find((candidate) => candidate.id === requestId);
+      assert.equal(request?.status, "pending");
+      assert.deepEqual(request?.responseCapability, { type: "message" });
+      const node = pending.nodes.find((candidate) => candidate.id === request?.nodeId);
+      assert.equal(node?.parentNodeId, run.rootNodeId);
+      assert.equal(node?.countsForRun, false);
+      const item = pending.turnItems.find((candidate) => candidate.id === itemId);
+      assert.equal(item?.type === "user_input_request" ? item.responseMode : undefined, "message");
+
+      yield* orchestrator.dispatch({
+        type: "thread.user-input.dismiss",
+        commandId: CommandId.make("runtime-record-question:dismiss"),
+        threadId,
+        requestId: dismissedRequestId,
+      });
+      const dismissed = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(
+        dismissed.runtimeRequests.find((candidate) => candidate.id === dismissedRequestId)
+          ?.decision,
+        "cancel",
+      );
+      assert.equal(
+        dismissed.turnItems.find((candidate) => candidate.id === dismissedItemId)?.status,
+        "cancelled",
+      );
+      assert.lengthOf(dismissed.messages, 1);
+
+      yield* orchestrator.dispatch({
+        type: "runtime-request.respond",
+        commandId: CommandId.make("runtime-record-question:respond"),
+        threadId,
+        requestId,
+        answers: { plan: "Use a single worker." },
+      });
+      const answered = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(
+        answered.runtimeRequests.find((candidate) => candidate.id === requestId)?.status,
+        "resolved",
+      );
+      assert.equal(
+        answered.turnItems.find((candidate) => candidate.id === itemId)?.status,
+        "completed",
+      );
+      const response = answered.messages.find(
+        (message) => message.id === `async-answer:${requestId}`,
+      );
+      assert.equal(response?.role, "user");
+      assert.equal(response?.text, "Continue with the plan?\nUse a single worker.");
+      assert.isTrue(answered.runs.some((candidate) => candidate.userMessageId === response?.id));
+    }),
+  );
+
   it.effect("dismisses message-capable questions directly and while settling", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;

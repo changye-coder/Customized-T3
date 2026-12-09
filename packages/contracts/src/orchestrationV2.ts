@@ -4230,6 +4230,16 @@ const OrchestrationV2InternalCommand = Schema.Union([
     fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
     secretStatus: OrchestrationV2SecretRequestStatus,
   }),
+  Schema.Struct({
+    type: Schema.Literal("user_input_request.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    nodeId: NodeId,
+    requestId: RuntimeRequestId,
+    turnItemId: TurnItemId,
+    questions: Schema.Array(OrchestrationV2UserInputQuestion),
+  }),
   /** Internal so no client can mark a report sent without it being stored and sent. */
   Schema.Struct({
     type: Schema.Literal("feedback_request.record"),

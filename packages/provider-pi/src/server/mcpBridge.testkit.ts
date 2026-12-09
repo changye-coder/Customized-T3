@@ -57,6 +57,7 @@ export async function loadMcpBridge(
     readonly modern?: boolean;
     readonly result?: unknown;
     readonly toolSearchAvailable?: boolean;
+    readonly askUserAvailable?: boolean;
     readonly toolSearchDisabled?: boolean;
     // Pi activates direct and model-only tools when they are registered.
     readonly activatesOnRegistration?: boolean;
@@ -88,6 +89,9 @@ export async function loadMcpBridge(
       description: "Check delegated work.",
       annotations: { readOnlyHint: false },
     },
+    ...(options.askUserAvailable
+      ? [{ name: "t3_ask_user", description: "Ask the user to confirm or choose." }]
+      : []),
     { name: "preview_snapshot", description: "Inspect the collaborative browser." },
   ].map((tool) => ({
     ...tool,
