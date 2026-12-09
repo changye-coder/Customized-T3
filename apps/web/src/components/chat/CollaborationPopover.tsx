@@ -78,8 +78,8 @@ export function CollaborationPopover(props: CollaborationPopoverProps) {
       >
         <div className="grid gap-2 py-1">
           <PopoverTitle>
-            {/* oxlint-disable-next-line shadcn/no-arbitrary-values -- explicit 15px title hierarchy over 13px mode rows */}
-            <span className="text-[15px]">{gt`Interaction mode`}</span>
+            {/* oxlint-disable-next-line shadcn/no-arbitrary-values -- 15px equivalent in rem so it scales with interface font size */}
+            <span className="text-[0.9375rem]">{gt`Interaction mode`}</span>
           </PopoverTitle>
           <div role="group" aria-label={gt`Interaction mode`} className="grid gap-1">
             {props.modes.map((mode) => {
@@ -114,8 +114,8 @@ export function CollaborationPopover(props: CollaborationPopoverProps) {
                     )}
                   />
                   <span className="grid min-w-0 flex-1 gap-0.5">
-                    {/* oxlint-disable-next-line shadcn/no-arbitrary-values -- explicit 13px mode label between 11px description and 15px title */}
-                    <span className="text-[13px] leading-snug font-normal text-foreground">
+                    {/* oxlint-disable-next-line shadcn/no-arbitrary-values -- 13px equivalent in rem so it scales with interface font size */}
+                    <span className="text-[0.8125rem] leading-snug font-normal text-foreground">
                       {mode.label}
                     </span>
                     <span className="text-2xs leading-snug text-muted-foreground">
