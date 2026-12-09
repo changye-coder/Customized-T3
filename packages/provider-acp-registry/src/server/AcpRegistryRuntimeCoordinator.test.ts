@@ -135,6 +135,29 @@ describe("AcpRegistryRuntimeCoordinator", () => {
     }).pipe(Effect.provide(AcpRegistryRuntimeCoordinator.layer)),
   );
 
+  it.effect("retains advertised Plan mode support when replaying a sparse update", () =>
+    Effect.gen(function* () {
+      const coordinator = yield* AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator;
+      const instanceId = ProviderInstanceId.make("acpRegistry_test");
+      const sparse = { models: [], currentModelId: null, configOptions: [] };
+      yield* coordinator.publishLiveConfiguration(instanceId, {
+        ...sparse,
+        supportsPlanMode: true,
+      });
+      yield* coordinator.publishLiveConfiguration(instanceId, sparse);
+      expect(yield* coordinator.getLiveConfiguration(instanceId)).toEqual(
+        Option.some({ ...sparse, supportsPlanMode: true }),
+      );
+      yield* coordinator.publishLiveConfiguration(instanceId, {
+        ...sparse,
+        supportsPlanMode: false,
+      });
+      expect(yield* coordinator.getLiveConfiguration(instanceId)).toEqual(
+        Option.some({ ...sparse, supportsPlanMode: false }),
+      );
+    }).pipe(Effect.provide(AcpRegistryRuntimeCoordinator.layer)),
+  );
+
   it.effect("requires matching user consent before accepting URL authentication", () =>
     Effect.gen(function* () {
       const coordinator = yield* AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator;

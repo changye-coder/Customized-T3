@@ -7,6 +7,7 @@ import { elementContextToPreviewAnnotation } from "./lib/elementContext";
 import {
   ResponseContextRecord,
   ElementContextDetails,
+  CollaborationConfirmationPolicy,
   DEFAULT_MODEL,
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
@@ -108,6 +109,8 @@ import { UnifiedSettings } from "@t3tools/contracts/settings";
 const isElementContextDetails = Schema.is(ElementContextDetails);
 import { ReviewCommentContextSchema, type ReviewCommentContext } from "./reviewCommentContext";
 const isRuntimeMode = Schema.is(RuntimeMode);
+const isCollaborationPolicy = Schema.is(CollaborationConfirmationPolicy);
+const isInteractionMode = Schema.is(ProviderInteractionMode);
 const isProviderDriverKind = Schema.is(ProviderDriverKind);
 const isReviewCommentContext = Schema.is(ReviewCommentContextSchema);
 const isThreadContextRecord = Schema.is(ThreadContextRecord);
@@ -351,6 +354,7 @@ const PersistedComposerThreadDraftState = Schema.Struct({
   modelSelectionExplicit: Schema.optionalKey(Schema.Boolean),
   runtimeMode: Schema.optionalKey(RuntimeMode),
   interactionMode: Schema.optionalKey(ProviderInteractionMode),
+  collaborationPolicy: Schema.optionalKey(Schema.NullOr(CollaborationConfirmationPolicy)),
 });
 type PersistedComposerThreadDraftState = typeof PersistedComposerThreadDraftState.Type;
 
@@ -482,6 +486,7 @@ export interface ComposerThreadDraftState {
   modelSelectionExplicit?: boolean;
   runtimeMode: RuntimeMode | null;
   interactionMode: ProviderInteractionMode | null;
+  collaborationPolicy?: CollaborationConfirmationPolicy | null;
 }
 
 export function composerDraftHasUserContent(
@@ -675,6 +680,10 @@ interface ComposerDraftStoreState {
   setRuntimeMode: (
     threadRef: ComposerThreadTarget,
     runtimeMode: RuntimeMode | null | undefined,
+  ) => void;
+  setCollaborationPolicy: (
+    threadRef: ComposerThreadTarget,
+    policy: CollaborationConfirmationPolicy | null | undefined,
   ) => void;
   setInteractionMode: (
     threadRef: ComposerThreadTarget,
@@ -945,6 +954,7 @@ function composerDraftContent({
   modelSelectionExplicit: _modelSelectionExplicit,
   runtimeMode: _runtimeMode,
   interactionMode: _interactionMode,
+  collaborationPolicy: _collaborationPolicy,
   ...content
 }: ComposerThreadDraftState) {
   return content;
@@ -1048,7 +1058,8 @@ function shouldRemoveDraft(draft: ComposerThreadDraftState): boolean {
     Object.keys(draft.modelSelectionByProvider).length === 0 &&
     draft.activeProvider === null &&
     draft.runtimeMode === null &&
-    draft.interactionMode === null
+    draft.interactionMode === null &&
+    draft.collaborationPolicy === undefined
   );
 }
 
@@ -2019,11 +2030,9 @@ function normalizePersistedDraftThreads(
         runtimeMode: isRuntimeMode(candidateDraftThread.runtimeMode)
           ? candidateDraftThread.runtimeMode
           : DEFAULT_RUNTIME_MODE,
-        interactionMode:
-          candidateDraftThread.interactionMode === "plan" ||
-          candidateDraftThread.interactionMode === "default"
-            ? candidateDraftThread.interactionMode
-            : DEFAULT_INTERACTION_MODE,
+        interactionMode: isInteractionMode(candidateDraftThread.interactionMode)
+          ? candidateDraftThread.interactionMode
+          : DEFAULT_INTERACTION_MODE,
         branch: typeof branch === "string" ? branch : null,
         worktreePath: normalizedWorktreePath,
         envMode: normalizeDraftThreadEnvMode(candidateDraftThread.envMode, normalizedWorktreePath),
@@ -2216,10 +2225,14 @@ function normalizePersistedDraftsByThreadId(
     const runtimeMode = isRuntimeMode(draftCandidate.runtimeMode)
       ? draftCandidate.runtimeMode
       : null;
-    const interactionMode =
-      draftCandidate.interactionMode === "plan" || draftCandidate.interactionMode === "default"
-        ? draftCandidate.interactionMode
-        : null;
+    const collaborationPolicy =
+      draftCandidate.collaborationPolicy === null ||
+      isCollaborationPolicy(draftCandidate.collaborationPolicy)
+        ? draftCandidate.collaborationPolicy
+        : undefined;
+    const interactionMode = isInteractionMode(draftCandidate.interactionMode)
+      ? draftCandidate.interactionMode
+      : null;
     const contextIds = new Map<string, string>();
     for (const [kind, entries] of [
       ["image", attachments],
@@ -2311,7 +2324,8 @@ function normalizePersistedDraftsByThreadId(
       replyTo === null &&
       !hasModelData &&
       !runtimeMode &&
-      !interactionMode
+      !interactionMode &&
+      collaborationPolicy === undefined
     ) {
       continue;
     }
@@ -2346,6 +2360,7 @@ function normalizePersistedDraftsByThreadId(
         : {}),
       ...(runtimeMode ? { runtimeMode } : {}),
       ...(interactionMode ? { interactionMode } : {}),
+      ...(collaborationPolicy === undefined ? {} : { collaborationPolicy }),
     };
   }
 
@@ -2386,7 +2401,11 @@ function stripLegacyModelSeedsFromEmptyDraftSessions(
         modelSelectionExplicit: _modelSelectionExplicit,
         ...retained
       } = draft;
-      return retained.runtimeMode || retained.interactionMode ? [[threadKey, retained]] : [];
+      return retained.runtimeMode ||
+        retained.interactionMode ||
+        retained.collaborationPolicy !== undefined
+        ? [[threadKey, retained]]
+        : [];
     }),
   );
 }
@@ -2445,7 +2464,8 @@ export function partializeComposerDraftStoreState(
       draft.replyTo === null &&
       !hasModelData &&
       draft.runtimeMode === null &&
-      draft.interactionMode === null
+      draft.interactionMode === null &&
+      draft.collaborationPolicy === undefined
     ) {
       continue;
     }
@@ -2515,6 +2535,9 @@ export function partializeComposerDraftStoreState(
         : {}),
       ...(draft.runtimeMode ? { runtimeMode: draft.runtimeMode } : {}),
       ...(draft.interactionMode ? { interactionMode: draft.interactionMode } : {}),
+      ...(draft.collaborationPolicy === undefined
+        ? {}
+        : { collaborationPolicy: draft.collaborationPolicy }),
     };
     persistedDraftsByThreadKey[threadKey] = persistedDraft;
   }
@@ -2793,6 +2816,9 @@ function toHydratedThreadDraft(
     ...(persistedDraft.modelSelectionExplicit ? { modelSelectionExplicit: true } : {}),
     runtimeMode: persistedDraft.runtimeMode ?? null,
     interactionMode: persistedDraft.interactionMode ?? null,
+    ...(persistedDraft.collaborationPolicy === undefined
+      ? {}
+      : { collaborationPolicy: persistedDraft.collaborationPolicy }),
   };
 }
 
@@ -3588,13 +3614,38 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
         },
+        setCollaborationPolicy: (threadRef, collaborationPolicy) => {
+          const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
+          if (threadKey.length === 0) {
+            return;
+          }
+          set((state) => {
+            const existing = state.draftsByThreadKey[threadKey];
+            if (!existing && collaborationPolicy === undefined) {
+              return state;
+            }
+            const base = existing ?? createEmptyThreadDraft();
+            if (base.collaborationPolicy === collaborationPolicy) {
+              return state;
+            }
+            const { collaborationPolicy: _previous, ...rest } = base;
+            const nextDraft =
+              collaborationPolicy === undefined ? rest : { ...rest, collaborationPolicy };
+            const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
+            if (shouldRemoveDraft(nextDraft)) {
+              delete nextDraftsByThreadKey[threadKey];
+            } else {
+              nextDraftsByThreadKey[threadKey] = nextDraft;
+            }
+            return { draftsByThreadKey: nextDraftsByThreadKey };
+          });
+        },
         setInteractionMode: (threadRef, interactionMode) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
           if (threadKey.length === 0) {
             return;
           }
-          const nextInteractionMode =
-            interactionMode === "plan" || interactionMode === "default" ? interactionMode : null;
+          const nextInteractionMode = interactionMode ?? null;
           set((state) => {
             const existing = state.draftsByThreadKey[threadKey];
             if (!existing && nextInteractionMode === null) {

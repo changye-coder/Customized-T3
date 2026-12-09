@@ -1166,7 +1166,8 @@ export const layer = Layer.effect(
               if (
                 previous?.displayName !== provider.displayName ||
                 previous?.accentColor !== provider.accentColor ||
-                previous?.iconUrl !== provider.iconUrl
+                previous?.iconUrl !== provider.iconUrl ||
+                previous?.showInteractionModeToggle !== provider.showInteractionModeToggle
               ) {
                 yield* syncProvider(provider);
               }

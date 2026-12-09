@@ -83,7 +83,8 @@ describe("project thread title", () => {
       uploadedAttachments: [],
       modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6-sol" },
       runtimeMode: "full-access",
-      interactionMode: "default",
+      interactionMode: "collaborate",
+      collaborationPolicy: "autonomous",
       workspaceMode: "worktree",
       branch: null,
       worktreePath: null,
@@ -97,6 +98,11 @@ describe("project thread title", () => {
       baseBranch: "HEAD",
       branch: "t3/new",
       repositories: [{ path: "/workspace/api" }],
+    });
+    expect(input.interactionMode).toBe("collaborate");
+    expect(input.bootstrap.createThread).toMatchObject({
+      interactionMode: "collaborate",
+      collaborationPolicy: "autonomous",
     });
   });
 

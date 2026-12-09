@@ -35,6 +35,7 @@ import {
 } from "@t3tools/provider-acp/server/runtimeModel";
 import {
   acpProviderOptionDescriptors,
+  acpSessionPlanModeSupport,
   flattenSelectChoices,
   isAcpThoughtLevelOption,
 } from "@t3tools/provider-acp/server/sessionConfig";
@@ -213,6 +214,7 @@ export interface AcpRegistryLiveConfiguration {
   readonly models: ReadonlyArray<AcpRegistryProbeModel>;
   readonly currentModelId: string | null;
   readonly configOptions: AcpRegistryProbeResult["configOptions"];
+  readonly supportsPlanMode?: boolean;
   readonly modelOptionIds?: NonNullable<AcpRegistryProbeResult["modelOptionIds"]>;
   // A single model from an explicit select is the agent's deliberate catalog
   // (e.g. an entitlement change), not a cold-start placeholder.
@@ -264,6 +266,7 @@ export function normalizeAcpRegistryLiveConfiguration(
     return reasoningEffort === undefined ? model : { ...model, reasoningEffort };
   });
   const descriptors = acpProviderOptionDescriptors({ configOptions, modeState });
+  const supportsPlanMode = acpSessionPlanModeSupport(configOptions, modeState);
   const modelOptionIds = new Set(
     configOptions
       .filter((option) => isAcpThoughtLevelOption(option) || option.category === "model_config")
@@ -276,6 +279,7 @@ export function normalizeAcpRegistryLiveConfiguration(
       ? boundedCurrentModelId
       : null,
     configOptions: descriptors,
+    ...(supportsPlanMode === undefined ? {} : { supportsPlanMode }),
     modelOptionIds: descriptors
       .filter((descriptor) => modelOptionIds.has(descriptor.id))
       .map((descriptor) => descriptor.id),
@@ -365,6 +369,7 @@ export function acpRegistryProbeResult(
       canConfigureProviders: started.initializeResult.agentCapabilities?.providers != null,
     },
     ...configuration,
+    supportsPlanMode: configuration.supportsPlanMode ?? false,
   });
 }
 

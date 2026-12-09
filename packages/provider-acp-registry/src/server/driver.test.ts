@@ -108,6 +108,63 @@ function providerWithModels(
 }
 
 describe("acpRegistrySnapshotReadiness", () => {
+  it.each([
+    { modeId: "https://agentclientprotocol.com/protocol/session-modes#plan", expected: true },
+    { modeId: "build", expected: false },
+    { modeId: "Plan", expected: false },
+    { modeId: undefined, expected: false },
+  ])("reports Plan mode support for $modeId", ({ modeId, expected }) => {
+    const probe = acpRegistryProbeResult(identity.instanceId, {
+      sessionId: "test-session",
+      initializeResult: { protocolVersion: 1 },
+      sessionSetupResult:
+        modeId === undefined
+          ? {}
+          : { modes: { currentModeId: modeId, availableModes: [{ id: modeId, name: modeId }] } },
+      modelConfigId: undefined,
+    });
+    const snapshot = buildCheckedAcpRegistrySnapshot({
+      ...identity,
+      settings: decodeSettings({ agentId: "test-agent" }),
+      checkedAt: "2026-08-13T10:00:00.000Z",
+      inspection: { status: "ready", agentId: "test-agent", version: "1.0.0", distribution: "npx" },
+      probe: { probe, slashCommands: [], skills: [] },
+    });
+    expect(snapshot.showInteractionModeToggle).toBe(expected);
+  });
+
+  it("updates Plan mode support from live mode options while preserving it on empty updates", () => {
+    const provider = providerWithModels([], null);
+    const withModes = (value: string) =>
+      normalizeAcpRegistryLiveConfiguration(
+        [
+          {
+            id: "collaboration",
+            name: "Collaboration mode",
+            category: "collaboration_mode",
+            type: "select",
+            currentValue: value,
+            options: [{ groupId: "modes", name: "Modes", options: [{ value, name: value }] }],
+          },
+        ],
+        undefined,
+        undefined,
+        { includeCatalog: false },
+      );
+    const supported = applyAcpRegistryLiveConfiguration(provider, withModes("architect"), []);
+    expect(supported.showInteractionModeToggle).toBe(true);
+
+    const empty = normalizeAcpRegistryLiveConfiguration([], undefined, undefined, {
+      includeCatalog: false,
+    });
+    const afterEmpty = applyAcpRegistryLiveConfiguration(supported, empty, []);
+    expect(afterEmpty.showInteractionModeToggle).toBe(true);
+    expect(
+      applyAcpRegistryLiveConfiguration(afterEmpty, withModes("build"), [])
+        .showInteractionModeToggle,
+    ).toBe(false);
+  });
+
   it("keeps the custom model display name and options saved by the Settings editor", () => {
     const fastMode = { id: "fast", label: "Fast mode", type: "boolean" } as const;
     const snapshot = buildCheckedAcpRegistrySnapshot({

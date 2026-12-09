@@ -4310,6 +4310,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       modelSelection: command.modelSelection,
       runtimeMode: command.runtimeMode,
       interactionMode: command.interactionMode,
+      ...(command.collaborationPolicy === undefined
+        ? {}
+        : { collaborationPolicy: command.collaborationPolicy }),
       branch: command.branch,
       worktreePath: command.worktreePath,
       ...(command.toolOverrides === undefined ? {} : { toolOverrides: command.toolOverrides }),
@@ -5909,8 +5912,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : thread;
         case "thread.runtime-mode.set":
           return { ...thread, runtimeMode: command.runtimeMode, updatedAt: now };
-        case "thread.interaction-mode.set":
-          return { ...thread, interactionMode: command.interactionMode, updatedAt: now };
+        case "thread.interaction-mode.set": {
+          const { collaborationPolicy, ...rest } = thread;
+          const policy =
+            command.collaborationPolicy === undefined
+              ? collaborationPolicy
+              : command.collaborationPolicy;
+          return {
+            ...rest,
+            interactionMode: command.interactionMode,
+            ...(policy == null ? {} : { collaborationPolicy: policy }),
+            updatedAt: now,
+          };
+        }
         case "thread.model-selection.set":
         case "provider.switch":
           return {
@@ -10574,6 +10588,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nativeTaskRef: null,
         prompt: command.task,
         title: command.title ?? null,
+        ...(command.specialty === undefined ? {} : { specialty: command.specialty }),
         model: command.modelSelection.model,
         modelSelection: command.modelSelection,
         ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
@@ -11215,6 +11230,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nativeTaskRef: null,
         prompt: command.task,
         title: command.title ?? null,
+        ...(command.specialty === undefined ? {} : { specialty: command.specialty }),
         model: command.modelSelection.model,
         modelSelection: command.modelSelection,
         ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),

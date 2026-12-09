@@ -92,6 +92,7 @@ import {
   type ServerProvider,
   type ScopedThreadRef,
   type ThreadId,
+  CollaborationConfirmationPolicy,
   ProviderInteractionMode,
   resolveIdleCompaction,
   RuntimeMode,
@@ -2355,6 +2356,7 @@ export default function ChatView(props: ChatViewProps) {
     branch?: string;
     runtimeMode: RuntimeMode;
     interactionMode: ProviderInteractionMode;
+    collaborationPolicy?: CollaborationConfirmationPolicy | null;
   }): Promise<AtomCommandResult<void, unknown>> => {
     if (!serverThread) {
       return AsyncResult.success(undefined);
@@ -2399,13 +2401,20 @@ export default function ChatView(props: ChatViewProps) {
       }
     }
 
-    if (input.interactionMode !== serverThread.interactionMode) {
+    if (
+      input.interactionMode !== serverThread.interactionMode ||
+      (input.collaborationPolicy !== undefined &&
+        input.collaborationPolicy !== (serverThread.collaborationPolicy ?? null))
+    ) {
       result = mapAtomCommandResult(
         await setThreadInteractionMode({
           environmentId,
           input: {
             threadId: input.threadId,
             interactionMode: input.interactionMode,
+            ...(input.collaborationPolicy === undefined
+              ? {}
+              : { collaborationPolicy: input.collaborationPolicy }),
             createdAt: input.createdAt,
           },
         }),

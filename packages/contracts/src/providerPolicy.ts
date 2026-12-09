@@ -42,9 +42,25 @@ const RUNTIME_MODE_RANK: Record<RuntimeMode, number> = {
 export const isRuntimeModeAbove = (mode: RuntimeMode, ceiling: RuntimeMode | undefined): boolean =>
   ceiling !== undefined && RUNTIME_MODE_RANK[mode] > RUNTIME_MODE_RANK[ceiling];
 
-export const ProviderInteractionMode = Schema.Literals(["default", "plan"]);
+export const ProviderInteractionMode = Schema.Literals(["default", "plan", "collaborate"]);
 export type ProviderInteractionMode = typeof ProviderInteractionMode.Type;
 export const DEFAULT_PROVIDER_INTERACTION_MODE: ProviderInteractionMode = "default";
+
+export const CollaborationConfirmationPolicy = Schema.Literals([
+  "confirm",
+  "adaptive",
+  "autonomous",
+]);
+export type CollaborationConfirmationPolicy = typeof CollaborationConfirmationPolicy.Type;
+export const DEFAULT_COLLABORATION_CONFIRMATION_POLICY: CollaborationConfirmationPolicy =
+  "adaptive";
+
+export const CollaborationWorkerIsolation = Schema.Literals(["shared", "worktree"]);
+export type CollaborationWorkerIsolation = typeof CollaborationWorkerIsolation.Type;
+
+export function providerNativeInteractionMode(mode: ProviderInteractionMode): "default" | "plan" {
+  return mode === "plan" ? "plan" : "default";
+}
 
 export const ProviderRequestKind = Schema.Literals([
   "command",

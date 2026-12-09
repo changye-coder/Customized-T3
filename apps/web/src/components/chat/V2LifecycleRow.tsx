@@ -1,3 +1,4 @@
+import { Badge } from "../ui/badge";
 import { T, Var, msg, useGT, useMessages, type Msg } from "gt-react";
 import { runStopReasonLabel } from "@t3tools/client-runtime/contract-labels";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
@@ -512,6 +513,11 @@ function SubagentTimelineLink(props: {
           <span className="min-w-0 truncate text-xs font-medium text-foreground">
             {props.title}
           </span>
+          {agent?.specialty ? (
+            <Badge size="sm" variant="secondary">
+              <span className="max-w-32 truncate">{agent.specialty}</span>
+            </Badge>
+          ) : null}
           {remote !== undefined ? (
             <span className="shrink-0 text-xs text-muted-foreground">
               {gt`on ${{ environment: remote.label }}`}

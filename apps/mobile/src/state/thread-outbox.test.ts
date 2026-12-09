@@ -328,13 +328,18 @@ describe("thread outbox", () => {
         options: [{ id: "reasoningEffort", value: "xhigh" }],
       },
       runtimeMode: "approval-required",
-      interactionMode: "plan",
+      interactionMode: "collaborate",
+      collaborationPolicy: "adaptive",
       dispatchMode: "queue",
       compactBeforeSend: true,
     } satisfies QueuedThreadMessage;
 
     expect(decodeQueuedThreadMessage(encodeQueuedThreadMessage(selectedMessage))).toEqual(
       selectedMessage,
+    );
+    const inheritsPolicy = { ...selectedMessage, collaborationPolicy: null };
+    expect(decodeQueuedThreadMessage(encodeQueuedThreadMessage(inheritsPolicy))).toEqual(
+      inheritsPolicy,
     );
     expect(
       resolveQueuedThreadSettings(legacyMessage, {
@@ -389,6 +394,13 @@ describe("thread outbox", () => {
         providers,
       ).interactionMode,
     ).toBe("plan");
+    expect(
+      resolveQueuedThreadSettings(
+        { ...message, interactionMode: "collaborate" },
+        { modelSelection: codex, runtimeMode: "approval-required", interactionMode: "default" },
+        providers,
+      ).interactionMode,
+    ).toBe("collaborate");
   });
 
   // regression: #29729 Cursor runs its own Fast default when the turn carries no fastMode
