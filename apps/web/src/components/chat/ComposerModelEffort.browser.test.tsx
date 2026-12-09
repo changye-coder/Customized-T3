@@ -92,7 +92,7 @@ function Column() {
   );
 }
 
-function InteractionModeControl() {
+function InteractionModeControl({ supportsPlanMode = true }: { supportsPlanMode?: boolean }) {
   const [mode, setMode] = useState<ProviderInteractionMode>("default");
   const [policy, setPolicy] = useState<CollaborationConfirmationPolicy | null>(null);
   const [plannerSwitched, setPlannerSwitched] = useState(false);
@@ -104,7 +104,7 @@ function InteractionModeControl() {
   return (
     <ComposerInteractionModeControl
       interactionMode={mode}
-      supportsPlanMode
+      supportsPlanMode={supportsPlanMode}
       size="sm"
       onChange={setMode}
       collaboration={{
@@ -131,48 +131,56 @@ function InteractionModeControl() {
   );
 }
 
-it("switches modes and edits a collaboration override from the active segment", async () => {
+it("switches modes and edits a collaboration override from the compact dropdown", async () => {
   await using screen = await render(
     <div className="@container/composer-surface fixed bottom-12 start-12 w-80">
       <InteractionModeControl />
     </div>,
   );
-  const build = screen.getByRole("button", { name: "Build mode" });
-  const plan = screen.getByRole("button", { name: "Plan mode" });
-  await expect.element(build).toHaveAttribute("aria-pressed", "true");
-  await expect.element(plan).toHaveAttribute("aria-pressed", "false");
-  await expect.element(build).toHaveClass(/border-primary\/35/);
-  await expect.element(build).toHaveClass(/bg-primary\/12/);
-  await expect.element(plan).toHaveClass(/text-muted-foreground/);
-  await userEvent.click(plan);
-  await expect.element(plan).toHaveAttribute("aria-pressed", "true");
-  await expect.element(build).toHaveAttribute("aria-pressed", "false");
-  await expect.element(plan).toHaveClass(/border-primary\/35/);
-  await expect.element(plan).toHaveClass(/bg-primary\/12/);
-  await expect.element(build).toHaveClass(/text-muted-foreground/);
-  const collaborate = screen.getByRole("button", { name: "Collaborate mode" });
-  const description = page.getByText("The coordinator delegates work to subagents.");
-  const configureHint = page.getByText(
-    "Click to configure confirmation policy and default worker.",
-  );
-  expect(collaborate.element().querySelector(".lucide-chevron-up")).toBeNull();
-  await userEvent.hover(collaborate);
-  await expect.element(description).toBeVisible();
-  await userEvent.click(collaborate);
-  await expect.element(collaborate).toHaveAttribute("aria-pressed", "true");
-  await expect.element(plan).toHaveAttribute("aria-pressed", "false");
-  const popup = page.getByRole("dialog", { name: "Confirmation policy" });
-  await expect.element(popup).not.toBeInTheDocument();
-  await expect.element(collaborate).toHaveFocus();
-  const chevron = collaborate.element().querySelector(".lucide-chevron-up");
-  expect(chevron).toBeVisible();
-  await userEvent.unhover(collaborate);
-  await userEvent.hover(collaborate);
-  await expect.element(configureHint).toBeVisible();
-  await userEvent.keyboard("{Enter}");
+  const buildTrigger = screen.getByRole("button", { name: "Build mode" });
+  await expect.element(buildTrigger).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Plan mode" })).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Collaborate mode" }))
+    .not.toBeInTheDocument();
+
+  const buildDescription = page.getByText("The agent can act within the selected permissions.");
+  await userEvent.hover(buildTrigger);
+  await expect.element(buildDescription).toBeVisible();
+
+  await userEvent.click(buildTrigger);
+  const popup = page.getByRole("dialog", { name: "Interaction mode" });
   await expect.element(popup).toBeVisible();
-  await expect.element(configureHint).not.toBeInTheDocument();
+  await expect
+    .element(popup.getByRole("button", { name: "Build mode" }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect
+    .element(popup.getByRole("button", { name: "Plan mode" }))
+    .toHaveAttribute("aria-pressed", "false");
+  await expect
+    .element(popup.getByRole("radiogroup", { name: "Confirmation policy" }))
+    .not.toBeInTheDocument();
+
+  await userEvent.click(popup.getByRole("button", { name: "Plan mode" }));
+  await expect.element(popup).not.toBeInTheDocument();
+  const planTrigger = screen.getByRole("button", { name: "Plan mode" });
+  await expect.element(planTrigger).toBeVisible();
+  await expect.element(planTrigger).toHaveClass(/border-primary\/35/);
+  await expect.element(planTrigger).toHaveClass(/bg-primary\/12/);
+
+  await userEvent.click(planTrigger);
+  await expect.element(popup).toBeVisible();
+  await userEvent.click(popup.getByRole("button", { name: "Collaborate mode" }));
+  await expect.element(popup).toBeVisible();
+  const collaborateTriggerOpen = screen.getByRole("button", {
+    name: "Collaborate mode",
+    expanded: true,
+  });
+  await expect.element(collaborateTriggerOpen).toHaveClass(/border-primary\/35/);
+  const chevron = collaborateTriggerOpen.element().querySelector(".lucide-chevron-up");
+  expect(chevron).toBeVisible();
   expect(chevron).toHaveStyle({ rotate: "180deg" });
+
   const inherited = popup.getByRole("radio", { name: "Use environment default (Adaptive)" });
   const autonomous = popup.getByRole("radio", { name: "Autonomous" });
   await expect.element(inherited).toBeChecked();
@@ -188,18 +196,50 @@ it("switches modes and edits a collaboration override from the active segment", 
   await userEvent.click(popup.getByRole("button", { name: "Switch to 4 Neon" }));
   await expect.element(popup).not.toBeInTheDocument();
   expect(chevron).toHaveStyle({ rotate: "none" });
-  await userEvent.click(collaborate);
+
+  const collaborateTrigger = screen.getByRole("button", {
+    name: "Collaborate mode",
+    expanded: false,
+  });
+  const configureHint = page.getByText(
+    "Click to configure confirmation policy and default worker.",
+  );
+  await userEvent.unhover(collaborateTrigger);
+  await userEvent.hover(collaborateTrigger);
+  await expect.element(configureHint).toBeVisible();
+
+  await userEvent.click(collaborateTrigger);
+  await expect.element(popup).toBeVisible();
+  await expect.element(configureHint).not.toBeInTheDocument();
   await expect
     .element(popup.getByRole("link", { name: "Configure a default worker" }))
     .toBeVisible();
   await expect
     .element(popup.getByRole("button", { name: "Switch to 4 Neon" }))
     .not.toBeInTheDocument();
+
   await userEvent.keyboard("{Escape}");
   await expect.element(popup).not.toBeInTheDocument();
-  await userEvent.click(build);
-  await expect.element(build).toHaveAttribute("aria-pressed", "true");
-  expect(collaborate.element().querySelector(".lucide-chevron-up")).toBeNull();
+
+  await userEvent.click(collaborateTrigger);
+  await expect.element(popup).toBeVisible();
+  await userEvent.click(popup.getByRole("button", { name: "Build mode" }));
+  await expect.element(popup).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Build mode" })).toBeVisible();
+});
+
+it("hides Plan mode in the dropdown when the provider does not support it", async () => {
+  await using screen = await render(
+    <div className="@container/composer-surface fixed bottom-12 start-12 w-80">
+      <InteractionModeControl supportsPlanMode={false} />
+    </div>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Build mode" }));
+  const popup = page.getByRole("dialog", { name: "Interaction mode" });
+  await expect.element(popup).toBeVisible();
+  await expect.element(popup.getByRole("button", { name: "Build mode" })).toBeVisible();
+  await expect.element(popup.getByRole("button", { name: "Plan mode" })).not.toBeInTheDocument();
+  await expect.element(popup.getByRole("button", { name: "Collaborate mode" })).toBeVisible();
 });
 
 it("draws an agent's reasoning as bars and keeps its mode out of the levels", async () => {
