@@ -9,6 +9,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { getAppModelOptionsForInstance } from "../../modelSelection";
 import {
+  applyProviderInstanceSettings,
   deriveProviderInstanceEntries,
   NO_PROVIDER_MODEL_SELECTION,
 } from "../../providerInstances";
@@ -51,7 +52,11 @@ function CollaborationSettings({ environmentId }: { readonly environmentId: Envi
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const providers = useEnvironmentProviders().get(environmentId);
   const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  const entries = deriveProviderInstanceEntries(providers ?? []);
+  const entries = applyProviderInstanceSettings(
+    deriveProviderInstanceEntries(providers ?? []),
+    settings,
+    null,
+  );
   const { defaultPlanner, defaultWorker, confirmationPolicy } = settings.collaboration;
   const isolationLabels = { shared: gt`Shared`, worktree: gt`Worktree` };
   const { description } = COLLABORATION_POLICY_COPY[confirmationPolicy];

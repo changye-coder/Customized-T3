@@ -1,6 +1,7 @@
 import type { MenuAction } from "@react-native-menu/menu";
 import {
   CollaborationConfirmationPolicy,
+  DEFAULT_COLLABORATION_CONFIRMATION_POLICY,
   ProviderInteractionMode,
   type ServerConfig,
 } from "@t3tools/contracts";
@@ -59,7 +60,8 @@ export function ThreadInteractionModeControl(props: {
     }));
   if (interactionMode === "collaborate") {
     const defaultPolicy =
-      props.serverConfig?.settings.collaboration.confirmationPolicy ?? "confirm";
+      props.serverConfig?.settings.collaboration.confirmationPolicy ??
+      DEFAULT_COLLABORATION_CONFIRMATION_POLICY;
     const policyLabel = m(COLLABORATION_POLICY_COPY[collaborationPolicy ?? defaultPolicy].label);
     actions.push({
       id: "collaboration-policy",
