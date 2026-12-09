@@ -3778,7 +3778,7 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
       appName: "Safari",
       options: [
         { decision: "decline", label: "Deny" },
-        { decision: "accept", label: "Allow once" },
+        { decision: "accept", label: "  ALLOW ONCE  " },
         {
           decision: "acceptAlways",
           label: "Always allow Safari",
@@ -3824,10 +3824,13 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
     />
   );
   await using screen = await renderElement(ui());
-  await expect.element(screen.getByRole("group", { name: "Command approval" })).toBeVisible();
+  const commandCard = screen.getByRole("group", { name: "Command approval" });
+  const appCard = screen.getByRole("group", { name: "App permission approval" });
+  await expect.element(commandCard.getByText("Waiting for approval")).toBeVisible();
+  await expect.element(appCard.getByText("Waiting for approval")).toBeVisible();
   await expect
-    .element(screen.getByRole("group", { name: "App permission approval" }))
-    .toBeVisible();
+    .element(appCard.getByRole("button", { name: "Allow once", exact: true }))
+    .toHaveAttribute("data-slot", "button");
   await expect.element(screen.getByText(approvals[0]!.detail!, { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Needs permission to run the command")).toBeVisible();
   await vi.waitFor(() => {
@@ -3843,11 +3846,11 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
   await click(screen.button("Why am I being asked this?"));
   await expect.element(page.getByText(/an ask rule in the agent's own settings/)).toBeVisible();
   await click(screen.button("Why am I being asked this?"));
-  await click(screen.buttons("More approval options")[1]!);
+  await appCard.getByRole("button", { name: "More approval options" }).click();
   await expect.element(page.getByRole("menuitem", { name: "Always allow Safari" })).toBeVisible();
   await page.getByRole("menuitem", { name: "Always allow Safari" }).click();
   expect(onRespondToApproval).toHaveBeenLastCalledWith(appRequest, "acceptAlways");
-  await click(screen.buttons("More approval options")[0]!);
+  await commandCard.getByRole("button", { name: "More approval options" }).click();
   await expect.element(page.getByRole("menuitem", { name: "Cancel", exact: true })).toBeVisible();
   await page.getByRole("menuitem", { name: "Always allow this session" }).click();
   expect(onRespondToApproval).toHaveBeenLastCalledWith(commandRequest, "acceptForSession");
