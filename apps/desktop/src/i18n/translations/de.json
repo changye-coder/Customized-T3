@@ -8,11 +8,11 @@
     " ist verfügbar. Sie enthält möglicherweise eine Korrektur."
   ],
   "72dea87608e4858d": ["Auf ", ["version"], " aktualisieren"],
-  "f5d6ce2d99bfd656": [
+  "f732c5171fc000fa": [
     ["version"],
     " wird heruntergeladen. J3 Code startet neu, wenn der Download fertig ist."
   ],
-  "0bd4046617777107": [
+  "a765d7aa2c7faa1f": [
     ["version"],
     " wird heruntergeladen (",
     ["percent"],
@@ -26,12 +26,12 @@
   "518893f91e445430": [["version"], " herunterladen"],
   "60372d4553a730fd": "Hol dir eine andere Version von der Release-Seite.",
   "c53bda742e62e95f": "Releases öffnen",
-  "d9798df2bfdb7606": "Die verwaltete Richtlinie deiner Organisation hat den Start von J3 Code verhindert. Sende die folgenden Details an deinen IT-Administrator.",
-  "c92718b6fe31d19d": "J3 Code konnte nicht starten",
+  "d4ca72a00c029b8d": "Die verwaltete Richtlinie deiner Organisation hat den Start von J3 Code verhindert. Sende die folgenden Details an deinen IT-Administrator.",
+  "f98fc1005e9b37ca": "J3 Code konnte nicht starten",
   "2a1bb6d6e945a5e9": "Details kopieren",
   "36376190a4b2e0fa": "Beenden",
   "8ac85f6f6b935f15": "Der Server hat keine Ausgabe geschrieben.",
-  "c7854618856ecd2f": [
+  "27a4a92846a46cdc": [
     "Version ",
     ["version"],
     ". J3 Code versucht es im Hintergrund erneut. Logs: ",
@@ -102,7 +102,7 @@
   "adb80c5e0028772a": "Vertraue ihm nur, wenn du weißt, dass dieses Zertifikat zur Website gehört. Beim Löschen der Cookies dieses Browserprofils wird es vergessen.",
   "08b5d738539b7463": ["Dem Zertifikat für ", ["host"], " konnte nicht vertraut werden"],
   "ee00a5e4bf95c9bf": "J3 Code konnte diese Genehmigung nicht speichern, daher bleibt die Seite blockiert. Prüfe, ob die Festplatte voll ist und ob ihr Datenordner beschreibbar ist, und versuche es dann erneut.",
-  "68efd8afc5acda41": "Erlauben",
+  "68efd8afc5acda41": "Zulassen",
   "b99b41c2bbd45a69": "Blockieren",
   "50f30c68d9047924": [["origin"], " möchte deinen Standort erfahren"],
   "d2531b5fc19c58b3": [["origin"], " möchte in die Zwischenablage kopierte Texte und Bilder sehen"],

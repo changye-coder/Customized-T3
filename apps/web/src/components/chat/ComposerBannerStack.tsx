@@ -32,9 +32,9 @@ const FADE_IN =
   "transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none";
 
 /**
- * Notices about sending from this composer, each its own attached card. Consecutive cards join
- * edge to edge, and the last joins the composer or the drawer below it. Detached cards stand
- * apart instead, for layouts where the composer must not move when a notice appears.
+ * Notices about sending from this composer, each its own floating card stacked above the composer.
+ * Detached cards render outside the composer shell instead, for layouts where the composer must
+ * not move when a notice appears.
  */
 export function ComposerBannerStack({
   items,
