@@ -399,35 +399,62 @@ export function isWorktreeChangeBlocked(input: {
   );
 }
 
-export function shouldIncludeBranchPickerItem(input: {
-  itemValue: string;
+type BranchPickerRow =
+  | { type: "heading"; group: "local" | "remote" }
+  | { type: "option"; value: string; index: number };
+
+export function getBranchPickerItems(input: {
+  branches: Iterable<VcsRef>;
   normalizedQuery: string;
-  createBranchItemValue: string | null;
-  checkoutPullRequestItemValue: string | null;
-}): boolean {
-  const { itemValue, normalizedQuery, createBranchItemValue, checkoutPullRequestItemValue } = input;
-
-  if (normalizedQuery.length === 0) {
-    return true;
+  createBranchItemValue?: string | null;
+  checkoutPullRequestItemValue?: string | null;
+}) {
+  const sanitizedQuery = sanitizeNewRefName(input.normalizedQuery);
+  const local: VcsRef[] = [];
+  const remote: VcsRef[] = [];
+  for (const branch of input.branches) {
+    (branch.isRemote === true ? remote : local).push(branch);
   }
 
-  if (createBranchItemValue && itemValue === createBranchItemValue) {
-    return true;
-  }
+  const items: string[] = [];
+  const filteredItems: string[] = [];
+  const rows: BranchPickerRow[] = [];
+  const rowIndexByOption: number[] = [];
+  const addOption = (value: string) => {
+    const index = filteredItems.length;
+    filteredItems.push(value);
+    rowIndexByOption.push(rows.length);
+    rows.push({ type: "option", value, index });
+  };
 
-  if (checkoutPullRequestItemValue && itemValue === checkoutPullRequestItemValue) {
-    return true;
+  const addAction = (value: string | null | undefined) => {
+    if (!value) return;
+    items.push(value);
+    addOption(value);
+  };
+  addAction(input.checkoutPullRequestItemValue);
+  for (const [group, branches] of [
+    ["local", local],
+    ["remote", remote],
+  ] as const) {
+    let hasHeading = false;
+    for (const { name } of branches) {
+      items.push(name);
+      const lowerName = name.toLowerCase();
+      if (
+        !lowerName.includes(input.normalizedQuery) &&
+        !(sanitizedQuery && lowerName.includes(sanitizedQuery))
+      ) {
+        continue;
+      }
+      if (!hasHeading) {
+        rows.push({ type: "heading", group });
+        hasHeading = true;
+      }
+      addOption(name);
+    }
   }
+  addAction(input.createBranchItemValue);
 
-  const lowerItemValue = itemValue.toLowerCase();
-  if (lowerItemValue.includes(normalizedQuery)) {
-    return true;
-  }
-
-  const sanitizedQuery = sanitizeNewRefName(normalizedQuery);
-  return (
-    sanitizedQuery.length > 0 &&
-    sanitizedQuery !== normalizedQuery &&
-    lowerItemValue.includes(sanitizedQuery)
-  );
+  return { items, filteredItems, rows, rowIndexByOption };
 }

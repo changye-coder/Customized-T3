@@ -13,6 +13,7 @@ import {
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { LegendList } from "@legendapp/list/react-native";
+import { SectionList } from "@legendapp/list/section-list";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -492,18 +493,18 @@ export function BranchPickerScreen(props: {
     paddingTop: 16,
   };
 
-  const renderBranch = ({ item, index }: { readonly item: VcsRef; readonly index: number }) => (
-    <SelectionRow
-      icon="arrow.triangle.branch"
-      disabled={props.selectionDisabled ?? false}
-      isFirst={index === 0}
-      isLast={index === props.branches.length - 1}
-      onPress={() => props.onSelect(item)}
-      selected={selectedBranchName === item.name}
-      subtitle={branchBadgeLabel({ branch: item, project: props.project }, m)?.toUpperCase()}
-      title={item.name}
-    />
-  );
+  const branchSections = [
+    {
+      key: "local",
+      title: gt`Local branches`,
+      data: props.branches.filter((branch) => !branch.isRemote),
+    },
+    {
+      key: "remote",
+      title: gt`Remote branches`,
+      data: props.branches.filter((branch) => branch.isRemote === true),
+    },
+  ].filter((section) => section.data.length > 0);
 
   const branchListHeader = props.worktree ? (
     <View
@@ -554,7 +555,7 @@ export function BranchPickerScreen(props: {
         </View>
       </ScrollView>
     ) : (
-      <LegendList
+      <SectionList
         renderScrollComponent={NativeScrollView}
         alwaysBounceVertical={false}
         automaticallyAdjustsScrollIndicatorInsets
@@ -562,7 +563,7 @@ export function BranchPickerScreen(props: {
         className="flex-1 bg-sheet android:bg-sheet-solid"
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={branchListContentStyle}
-        data={props.branches}
+        sections={branchSections}
         keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
         keyboardShouldPersistTaps="handled"
         keyExtractor={(branch) =>
@@ -578,7 +579,27 @@ export function BranchPickerScreen(props: {
         }
         onEndReached={props.hasMore ? props.onLoadMore : undefined}
         onEndReachedThreshold={0.35}
-        renderItem={renderBranch}
+        renderSectionHeader={({ section }) => (
+          <Text
+            accessibilityRole="header"
+            className="px-4 pt-2 pb-2 text-sm font-t3-medium text-foreground-muted"
+          >
+            {section.title}
+          </Text>
+        )}
+        renderItem={({ item, index, section }) => (
+          <SelectionRow
+            icon="arrow.triangle.branch"
+            disabled={props.selectionDisabled ?? false}
+            isFirst={index === 0}
+            isLast={index === section.data.length - 1}
+            onPress={() => props.onSelect(item)}
+            selected={selectedBranchName === item.name}
+            subtitle={branchBadgeLabel({ branch: item, project: props.project }, m)?.toUpperCase()}
+            title={item.name}
+          />
+        )}
+        stickySectionHeadersEnabled={false}
         showsVerticalScrollIndicator={false}
       />
     );

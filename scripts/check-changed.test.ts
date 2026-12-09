@@ -29,6 +29,30 @@ import { decide, readWorkspace } from "../.github/scripts/ci-changes.cjs";
 
 const GiB = 1024 ** 3;
 
+function gitSpawner(output: (command: ChildProcess.Command) => string, exitCode = 0, stderr = "") {
+  return ChildProcessSpawner.make((command) =>
+    Effect.succeed(
+      ChildProcessSpawner.makeHandle({
+        pid: ChildProcessSpawner.ProcessId(1),
+        exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+        exitStatus: Effect.succeed({
+          _tag: "Exited",
+          code: ChildProcessSpawner.ExitCode(exitCode),
+        }),
+        isRunning: Effect.succeed(false),
+        kill: () => Effect.void,
+        unref: Effect.succeed(Effect.void),
+        stdin: Sink.drain,
+        stdout: Stream.encodeText(Stream.make(output(command))),
+        stderr: Stream.encodeText(Stream.make(stderr)),
+        all: Stream.empty,
+        getInputFd: () => Sink.drain,
+        getOutputFd: () => Stream.empty,
+      }),
+    ),
+  );
+}
+
 describe("check:changed", () => {
   it("bounds the default concurrency by the scarcer of cores and available memory", () => {
     assert.strictEqual(defaultConcurrency(32, 128 * GiB), 16);
@@ -178,37 +202,19 @@ describe("check:changed", () => {
   });
 
   it.effect("fails instead of returning an empty file list when git exits nonzero", () => {
-    const spawner = (exitCode: number) =>
-      ChildProcessSpawner.make(() =>
-        Effect.succeed(
-          ChildProcessSpawner.makeHandle({
-            pid: ChildProcessSpawner.ProcessId(1),
-            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
-            exitStatus: Effect.succeed({
-              _tag: "Exited",
-              code: ChildProcessSpawner.ExitCode(exitCode),
-            }),
-            isRunning: Effect.succeed(false),
-            kill: () => Effect.void,
-            unref: Effect.succeed(Effect.void),
-            stdin: Sink.drain,
-            stdout: Stream.encodeText(Stream.make(exitCode === 0 ? "a.ts\nb.ts\n" : "")),
-            stderr: Stream.encodeText(
-              Stream.make(exitCode === 0 ? "" : "fatal: index file corrupt"),
-            ),
-            all: Stream.empty,
-            getInputFd: () => Sink.drain,
-            getOutputFd: () => Stream.empty,
-          }),
-        ),
-      );
     return Effect.gen(function* () {
       const listed = yield* gitLines("/repo", ["ls-files"]).pipe(
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner(0)),
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          gitSpawner(() => "a.ts\nb.ts\n"),
+        ),
       );
       assert.deepStrictEqual(listed, ["a.ts", "b.ts"]);
       const error = yield* gitLines("/repo", ["ls-files"]).pipe(
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner(128)),
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          gitSpawner(() => "", 128, "fatal: index file corrupt"),
+        ),
         Effect.flip,
       );
       assert.strictEqual(
@@ -217,6 +223,28 @@ describe("check:changed", () => {
       );
     });
   });
+
+  it.effect("filters a large ignored directory without overflowing the stack", () =>
+    Effect.gen(function* () {
+      const entries = yield* ignoredCheckInputs("/repo").pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          gitSpawner((command) => {
+            if (command._tag !== "StandardCommand" || command.args.includes("-k")) return "";
+            if (command.args.includes("--directory")) return "build/\0.env.local\0ignore.js\0";
+            return [
+              ...Array.from({ length: 200_000 }, (_, index) => `build/output-${index}.js`),
+              "build/types.d.ts",
+              "build/node_modules/pkg/types.d.ts",
+              "build/nested-repo/",
+              "build/types.d.ts",
+            ].join("\0");
+          }),
+        ),
+      );
+      assert.deepStrictEqual(entries, [".env.local", "build/nested-repo/", "build/types.d.ts"]);
+    }),
+  );
 
   it("opens the built desktop app only for startup, settlement, and sidebar changes", () => {
     const packages = readWorkspace();
