@@ -759,6 +759,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.created.record":
       return command.parentThreadId;
     case "secret_request.record":
+    case "user_input_request.record":
     case "link_request.record":
     case "feedback_request.record":
     case "handoff_request.record":
@@ -11844,6 +11845,113 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const dispatchUserInputRequestRecord = Effect.fn("Orchestrator.dispatchUserInputRequestRecord")(
+    function* (
+      command: Extract<
+        OrchestrationV2InternalCommand,
+        { readonly type: "user_input_request.record" }
+      >,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const { threadId, runId, requestId, turnItemId } = command;
+      const projection = yield* projectionStore
+        .getRunProviderRecords(threadId, runId, command.nodeId)
+        .pipe(mapDispatchError(command));
+      const run = projection.runs[0];
+      if (projection.thread.deletedAt !== null || run === undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "The thread or run for this question was not found.",
+        });
+      }
+      const [existingRequest, existingItem] = yield* Effect.all([
+        projectionStore.getRuntimeRequest(threadId, requestId),
+        projectionStore.getTurnItem({ threadId, itemId: turnItemId }),
+      ]).pipe(mapDispatchError(command));
+      if (existingRequest !== undefined || existingItem !== null) return;
+      const root = projection.nodes[0];
+      if (run.rootNodeId !== command.nodeId || root === undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "The question must belong to the current root of its run.",
+        });
+      }
+      const nodeId = idAllocator.derive.approvalNode({ requestId });
+      const now = yield* DateTime.now;
+      const providerTurnId = providerTurnForRun(projection, run)?.id ?? root.providerTurnId;
+      const emitEvent = emit(events, command);
+      const base = {
+        threadId,
+        runId,
+        nodeId,
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+      };
+      yield* emitEvent({
+        ...base,
+        type: "node.updated",
+        payload: {
+          id: nodeId,
+          threadId,
+          runId,
+          parentNodeId: root.id,
+          rootNodeId: root.id,
+          kind: "user_input_request",
+          status: "waiting",
+          countsForRun: false,
+          providerThreadId: run.providerThreadId,
+          providerTurnId,
+          nativeItemRef: null,
+          runtimeRequestId: requestId,
+          checkpointScopeId: null,
+          startedAt: now,
+          completedAt: null,
+        },
+      });
+      yield* emitEvent({
+        ...base,
+        type: "runtime-request.updated",
+        payload: {
+          id: requestId,
+          nodeId,
+          providerTurnId,
+          nativeRequestRef: null,
+          kind: "user_input",
+          status: "pending",
+          responseCapability: { type: "message" },
+          createdAt: now,
+          resolvedAt: null,
+        },
+      });
+      yield* emitEvent({
+        ...base,
+        type: "turn-item.updated",
+        payload: {
+          id: turnItemId,
+          threadId,
+          runId,
+          nodeId,
+          providerThreadId: run.providerThreadId,
+          providerTurnId,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: yield* nextTurnItemOrdinal(projection),
+          status: "waiting",
+          title: null,
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+          type: "user_input_request",
+          requestId,
+          questions: command.questions,
+          responseMode: "message",
+        },
+      });
+    },
+  );
+
   /** Records or updates the card for a feedback report the user asked the agent to send. */
   const dispatchFeedbackRequestRecord = Effect.fn("orchestrationV2.dispatch.feedbackRequestRecord")(
     function* (
@@ -17314,6 +17422,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "secret_request.record":
         yield* dispatchSecretRequestRecord(command, events);
         break;
+      case "user_input_request.record":
+        yield* dispatchUserInputRequestRecord(command, events);
+        break;
       case "feedback_request.record":
         yield* dispatchFeedbackRequestRecord(command, events);
         break;
@@ -17461,6 +17572,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "thread.interrupt.unresponsive" ||
           command.type === "thread.stop" ||
           command.type === "subagent.stop" ||
+          command.type === "user_input_request.record" ||
           // Closing a share again, or after it ended, is not an error.
           command.type === "thread.guest-share.close" ||
           (command.type === "thread.delete" && command.onlyIfUnused === true),

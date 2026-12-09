@@ -921,6 +921,42 @@ export type OrchestratorMcpUpdateScheduledTaskInput =
   typeof OrchestratorMcpUpdateScheduledTaskInput.Type;
 
 // Not trimmed: whitespace in a password matters. The check stays out of the advertised schema.
+export const OrchestratorMcpAskUserQuestionOption = Schema.Struct({
+  label: TrimmedNonEmptyString,
+  description: Schema.optional(Schema.String),
+  value: Schema.optional(TrimmedNonEmptyString),
+  preview: Schema.optional(Schema.String),
+});
+
+export const OrchestratorMcpAskUserQuestion = Schema.Struct({
+  id: Schema.optional(TrimmedNonEmptyString),
+  header: TrimmedNonEmptyString,
+  question: TrimmedNonEmptyString,
+  options: Schema.Array(OrchestratorMcpAskUserQuestionOption).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(6),
+  ),
+  multiSelect: Schema.optional(Schema.Boolean),
+  allowCustomAnswer: Schema.optional(Schema.Boolean),
+  required: Schema.optional(Schema.Boolean),
+});
+
+export const OrchestratorMcpAskUserInput = Schema.Struct({
+  questions: Schema.Array(OrchestratorMcpAskUserQuestion).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(4),
+  ),
+  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+});
+export type OrchestratorMcpAskUserInput = typeof OrchestratorMcpAskUserInput.Type;
+
+export const OrchestratorMcpAskUserResult = Schema.Struct({
+  status: Schema.Literal("asked"),
+  requestId: RuntimeRequestId,
+  message: Schema.String,
+});
+export type OrchestratorMcpAskUserResult = typeof OrchestratorMcpAskUserResult.Type;
+
 const PastedSecretValue = Schema.String.check(
   Schema.makeFilter((value: string) => value.length > 0, { expected: "a non-empty string" }),
 );

@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { EnvironmentThemeFile } from "@t3tools/contracts";
+import { EnvironmentThemeFile, OrchestratorMcpAskUserInput } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { Tool } from "effect/ai";
 
@@ -71,6 +71,43 @@ it("advertises only string enum values, which Gemini requires", () => {
   collect(advertisedJsonSchema(ThemeToolkit.tools.t3_theme_set));
 
   expect(enumValues.filter((value) => typeof value !== "string")).toEqual([]);
+});
+
+it("advertises bounded question and option lists with plain object items", () => {
+  expect(advertisedJsonSchema(OrchestratorToolkit.tools.t3_ask_user)).toMatchObject({
+    type: "object",
+    required: ["questions"],
+    properties: {
+      questions: {
+        type: "array",
+        minItems: 1,
+        maxItems: 4,
+        items: {
+          type: "object",
+          required: ["header", "question", "options"],
+          properties: {
+            options: {
+              type: "array",
+              minItems: 1,
+              maxItems: 6,
+              items: { type: "object", required: ["label"] },
+            },
+          },
+        },
+      },
+    },
+  });
+  const isInput = Schema.is(OrchestratorMcpAskUserInput);
+  const question = { header: "Choices", question: "Continue?", options: [{ label: "Yes" }] };
+  expect(isInput({ questions: [question] })).toBe(true);
+  expect(isInput({ questions: [] })).toBe(false);
+  expect(isInput({ questions: Array.from({ length: 5 }, () => question) })).toBe(false);
+  expect(isInput({ questions: [{ ...question, options: [] }] })).toBe(false);
+  expect(
+    isInput({
+      questions: [{ ...question, options: Array.from({ length: 7 }, () => ({ label: "Yes" })) }],
+    }),
+  ).toBe(false);
 });
 
 const advertisedOptions = (

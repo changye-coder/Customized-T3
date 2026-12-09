@@ -19,8 +19,7 @@ import type { EnvironmentThreadShell } from "./models.ts";
 import * as DateTime from "effect/DateTime";
 import type { AtomCommandResult } from "./runtime.ts";
 import type { ThreadStructure, ThreadStructureVisibleTurnItem } from "./models.ts";
-import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import { mFallback, msg, type M, type Msg } from "gt-i18n";
 
 export type ApprovalResponder = (
   requestId: RuntimeRequestId,
@@ -65,6 +64,38 @@ export interface ThreadPendingApproval {
   readonly options?: ReadonlyArray<ProviderApprovalOption>;
   readonly responseCapability: "live" | "not_resumable";
   readonly supportsFeedback?: boolean;
+}
+
+export const APPROVAL_KIND_LABELS = {
+  command: msg("Command approval"),
+  "file-change": msg("File change approval"),
+  "file-read": msg("File read approval"),
+  permission: msg("App permission approval"),
+  "mcp-elicitation": msg("App access approval"),
+} satisfies Record<ProviderRequestKind, string>;
+
+const APPROVAL_OPTION_LABELS = new Map<string, string | Msg>([
+  ["allow once", msg("Allow once")],
+  ["allow always", msg("Allow always")],
+  ["always allow", msg("Always allow")],
+  ["always allow this session", msg("Always allow this session")],
+  ["allow session", msg("Allow session")],
+  ["allow", msg({ context: "verb, response to an approval request" })`Allow`],
+  ["approve", msg({ context: "verb, response to an approval request" })`Approve`],
+  ["approve once", msg("Approve once")],
+  ["approve always", msg("Approve always")],
+  ["deny", msg({ context: "verb, response to an approval request" })`Deny`],
+  ["always deny", msg("Always deny")],
+  ["decline", msg({ context: "verb, response to an approval request" })`Decline`],
+  ["reject", msg({ context: "verb, response to an approval request" })`Reject`],
+  ["reject once", msg("Reject once")],
+  ["reject always", msg("Reject always")],
+  ["cancel", msg({ context: "verb, response to an approval request" })`Cancel`],
+]);
+
+export function translateApprovalOptionLabel(label: string, resolve: M = mFallback): string {
+  const message = APPROVAL_OPTION_LABELS.get(label.trim().toLowerCase());
+  return message === undefined ? label : resolve(message);
 }
 
 export interface ApprovalTextPart {
