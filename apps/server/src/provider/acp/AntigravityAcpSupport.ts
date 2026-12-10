@@ -7,6 +7,7 @@ import {
   type RuntimeMode,
 } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -157,6 +158,8 @@ export function antigravitySessionMeta(
     : undefined;
 }
 
+const ANTIGRAVITY_HEADLESS_AUTHENTICATE_TIMEOUT = Duration.seconds(30);
+
 export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(function* (
   input: AntigravityAcpRuntimeInput,
 ): Effect.fn.Return<
@@ -164,11 +167,16 @@ export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(
   EffectAcpErrors.AcpError,
   SecureRandom.SecureRandom | Scope.Scope
 > {
+  const authenticateTimeout =
+    input.onAuthorizationUrl === undefined
+      ? (input.authenticateTimeout ?? ANTIGRAVITY_HEADLESS_AUTHENTICATE_TIMEOUT)
+      : input.authenticateTimeout;
   const context = yield* Layer.build(
     AcpSessionRuntime.layer({
       ...input,
       authMethodId: input.authMethod ?? "oauth-personal",
       authenticateEagerly: true,
+      ...(authenticateTimeout === undefined ? {} : { authenticateTimeout }),
       resumeMethod: "resume",
       cancelBehavior: "wait-for-prompt",
       // agy 1.5.22 advertises no mcpCapabilities but accepts the user's HTTP MCP servers.
