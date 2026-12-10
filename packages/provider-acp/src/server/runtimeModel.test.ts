@@ -1833,6 +1833,47 @@ describe("extractMcpToolCallIdentity", () => {
       server: "t3-code",
       tool: "html_render",
     });
+    expect(
+      extractMcpToolCallIdentity(
+        toolCallFromUpdate({
+          sessionUpdate: "tool_call",
+          toolCallId: "hermes-proxy",
+          kind: "other",
+          title: "mcp__editor_t3_code_f6129534__tool_call",
+          status: "pending",
+          rawInput: {
+            name: "html_render",
+            arguments: { title: "Chart", html: "<p>hi</p>", height: 320 },
+          },
+        }),
+      ),
+    ).toEqual({
+      server: "t3-code",
+      tool: "html_render",
+      input: { title: "Chart", html: "<p>hi</p>", height: 320 },
+    });
+    expect(
+      extractMcpToolCallIdentity(
+        toolCallFromUpdate({
+          sessionUpdate: "tool_call",
+          toolCallId: "omp-proxy",
+          kind: "other",
+          title: "write",
+          status: "pending",
+          rawInput: {
+            path: "xd://mcp__t3-code_tool_call",
+            content: JSON.stringify({
+              name: "t3_thread_read",
+              arguments: { threadId: "thread-1" },
+            }),
+          },
+        }),
+      ),
+    ).toEqual({
+      server: "t3-code",
+      tool: "t3_thread_read",
+      input: { threadId: "thread-1" },
+    });
     expect(identityFor("mcp__editor_github_1234abcd__html_render")).toEqual({
       server: "editor_github_1234abcd",
       tool: "html_render",
