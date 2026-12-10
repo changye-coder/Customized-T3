@@ -656,6 +656,14 @@ describe("AcpRuntimeModel", () => {
       detail: "https://example.test",
     },
     {
+      tool: {
+        kind: "execute",
+        title: "Run `git push --force`",
+        rawInput: { cwd: "/repo", path: "/repo" },
+      },
+      detail: "git push --force",
+    },
+    {
       tool: { kind: "execute", title: "Ran command", rawInput: { args: ["status", "--short"] } },
       detail: 'args: ["status", "--short"]',
     },
