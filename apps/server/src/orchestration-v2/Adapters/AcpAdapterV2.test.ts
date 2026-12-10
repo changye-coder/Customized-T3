@@ -8499,6 +8499,80 @@ describe("AcpAdapterV2", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect(
+    "reuses the fresh ACP session opened for a cold rollback without resuming or respawning",
+    () =>
+      Effect.gen(function* () {
+        const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const selfInvocation = yield* resolveSelfInvocation();
+        const mockAgentPath = yield* bundledMockAgentPath;
+        const instanceId = ProviderInstanceId.make("acp-test-cold-rollback-reuse");
+        const runtimeInputs: Array<AcpAdapterV2RuntimeInput> = [];
+        const makeRuntime = makeMockRuntime({ childProcessSpawner, mockAgentPath });
+        const adapter = yield* makeAcpAdapterV2({
+          instanceId,
+          flavor: {
+            driver: ACP_TEST_DRIVER,
+            capabilities: AcpProviderCapabilitiesV2,
+            makeRuntime: (runtimeInput) =>
+              Effect.sync(() => runtimeInputs.push(runtimeInput)).pipe(
+                Effect.andThen(makeRuntime(runtimeInput)),
+              ),
+          },
+          selfInvocation,
+        });
+        const threadId = ThreadId.make("thread-acp-cold-rollback-reuse");
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+        const modelSelection = { instanceId, model: "default" } as const;
+        const runtime = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("provider-session-acp-cold-rollback-reuse"),
+          modelSelection,
+          runtimePolicy,
+          initialNativeThreadId: "stale-session-should-not-resume",
+          openingForRollback: true,
+        });
+        assert.lengthOf(runtimeInputs, 1);
+        assert.isUndefined(runtimeInputs[0]?.resumeSessionId);
+
+        const existingProviderThread = yield* runtime.ensureThread({
+          threadId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const openedSessionId = existingProviderThread.nativeThreadRef?.nativeId;
+        assert.isString(openedSessionId);
+
+        const rolledBack = yield* runtime.rollbackThread({
+          providerThread: existingProviderThread,
+          providerThreadTurns: [],
+          target: {
+            type: "thread_start",
+            checkpointId: CheckpointId.make("checkpoint-acp-cold-rollback-reuse"),
+            appRunOrdinal: 0,
+          },
+        });
+        assert.lengthOf(runtimeInputs, 1);
+        assert.equal(rolledBack.providerThread.nativeThreadRef?.nativeId, openedSessionId);
+
+        // A second rollback on the same live session replaces the runtime as usual.
+        yield* runtime.rollbackThread({
+          providerThread: rolledBack.providerThread,
+          providerThreadTurns: [],
+          target: {
+            type: "thread_start",
+            checkpointId: CheckpointId.make("checkpoint-acp-cold-rollback-reuse-2"),
+            appRunOrdinal: 0,
+          },
+        });
+        assert.lengthOf(runtimeInputs, 2);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("resends T3 notes after rollback when the replaced runtime's prompt settles late", () =>
     Effect.gen(function* () {
       const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;

@@ -1709,6 +1709,43 @@ describe("AcpSessionRuntime", () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
+  it.effect("fails startup when eager authenticate exceeds authenticateTimeout", () =>
+    Effect.gen(function* () {
+      const authenticateSent = yield* Deferred.make<void>();
+      const runtime = yield* AcpSessionRuntime.make({
+        ...mockRuntimeOptions,
+        authenticateEagerly: true,
+        authMethodId: "oauth-personal",
+        authenticateTimeout: "30 seconds",
+        // Answers initialize immediately, then leaves authenticate unanswered.
+        spawn: {
+          command: "node",
+          args: [
+            "-e",
+            `
+            const rl = require("node:readline").createInterface({ input: process.stdin });
+            rl.on("line", (line) => {
+              const msg = JSON.parse(line);
+              if (msg.method === "initialize") {
+                process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } }) + "\\n");
+              }
+            });
+            `,
+          ],
+        },
+        requestLogger: (event) =>
+          event.method === "authenticate" && event.status === "started"
+            ? Deferred.succeed(authenticateSent, undefined)
+            : Effect.void,
+      });
+      const startup = yield* runtime.start().pipe(Effect.forkChild);
+      yield* Deferred.await(authenticateSent);
+      yield* TestClock.adjust("30 seconds");
+      const exit = yield* Fiber.await(startup);
+      expect(Exit.isFailure(exit)).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
   it.effect("sends a cancel after the cancel timeout when its prompt never goes out", () =>
     Effect.gen(function* () {
       const runtime = yield* AcpSessionRuntime.make({

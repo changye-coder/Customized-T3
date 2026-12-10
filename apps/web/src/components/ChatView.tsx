@@ -64,6 +64,7 @@ import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
+import { Spinner } from "./ui/spinner";
 import { armFreshSession, disarmFreshSession, useFreshSessionArmed } from "./chat/freshSessionArms";
 import { cancelHeldComposerSend, useComposerSendHeld } from "./chat/preparingComposerImages";
 import { useUsageLimitsPanel } from "./chat/useUsageLimitsPanel";
@@ -3007,8 +3008,19 @@ export default function ChatView(props: ChatViewProps) {
           ),
         ]
       : [];
+    const rewindingItems: ComposerBannerStackItem[] = isRevertingCheckpoint
+      ? [
+          {
+            id: "rewinding-conversation",
+            variant: "info",
+            icon: <Spinner size="xs" aria-hidden="true" />,
+            title: <span aria-live="polite">{gt`Rewinding conversation`}</span>,
+          },
+        ]
+      : [];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
+        ...rewindingItems,
         ...feedbackBannerItems,
         ...fallbackItems,
         ...limitRecoveryItems,
@@ -3022,6 +3034,7 @@ export default function ChatView(props: ChatViewProps) {
       ];
     }
     return [
+      ...rewindingItems,
       ...feedbackBannerItems,
       ...fallbackItems,
       ...limitRecoveryItems,
