@@ -1649,26 +1649,21 @@ describe("AcpRegistryAdapterV2", () => {
         };
         return { new: sent("session/new"), load: sent("session/load") };
       });
-      const plainHttp = (authorization: string) => [
-        {
-          type: "http",
-          name: "t3-code",
-          url: endpoint,
-          headers: [{ name: "Authorization", value: authorization }],
-        },
-      ];
-      const http = (authorization: string) => [
+      const http = (
+        authorization: string,
+        exposure: "deferred" | "deferred-proxy" = "deferred",
+      ) => [
         {
           type: "http",
           name: "t3-code",
           url: endpoint,
           headers: [
             { name: "Authorization", value: authorization },
-            { name: "t3-tool-exposure", value: "deferred" },
+            { name: "t3-tool-exposure", value: exposure },
           ],
         },
       ];
-      const stdio = (authorization: string) => [
+      const stdio = (authorization: string, exposure?: "deferred-proxy") => [
         {
           name: "t3-code",
           command: selfInvocation.command,
@@ -1677,6 +1672,9 @@ describe("AcpRegistryAdapterV2", () => {
             { name: "ELECTRON_RUN_AS_NODE", value: "1" },
             { name: "T3_ACP_MCP_ENDPOINT", value: endpoint },
             { name: "T3_ACP_MCP_AUTHORIZATION", value: authorization },
+            ...(exposure === undefined
+              ? []
+              : [{ name: "T3_ACP_MCP_TOOL_EXPOSURE", value: exposure }]),
           ],
         },
       ];
@@ -1698,21 +1696,15 @@ describe("AcpRegistryAdapterV2", () => {
         load: stdio("Bearer rotated-token"),
       });
       assert.deepEqual(yield* sessionMcpServers({ agentId: "gemini" }, { T3_ACP_MCP_HTTP: "1" }), {
-        new: stdio("Bearer opened-token"),
-        load: stdio("Bearer rotated-token"),
+        new: stdio("Bearer opened-token", "deferred-proxy"),
+        load: stdio("Bearer rotated-token", "deferred-proxy"),
       });
-      // Local agy / antigravity commands defer optional tools through tool_call, as the Antigravity provider does.
-      const agyStdio = stdio("Bearer opened-token");
-      const expectedAgyStdio = [
-        {
-          ...agyStdio[0],
-          env: [...agyStdio[0]!.env, { name: "T3_ACP_MCP_TOOL_EXPOSURE", value: "deferred-proxy" }],
-        },
-      ];
+      // Local agy / antigravity commands defer optional tools through tool_call, as do other ACP agents.
+      const expectedProxyStdio = stdio("Bearer opened-token", "deferred-proxy");
       assert.deepEqual(
         (yield* sessionMcpServers({ source: "local", commandPath: "agy", commandArgs: ["acp"] }))
           .new,
-        expectedAgyStdio,
+        expectedProxyStdio,
       );
       assert.deepEqual(
         (yield* sessionMcpServers({
@@ -1720,7 +1712,7 @@ describe("AcpRegistryAdapterV2", () => {
           commandPath: "antigravity",
           commandArgs: ["acp"],
         })).new,
-        expectedAgyStdio,
+        expectedProxyStdio,
       );
       // Command Code cannot start the stdio bridge on Windows: it spawns MCP commands through
       // cmd.exe, which splits the unquoted T3 executable path at the space.
@@ -1729,22 +1721,24 @@ describe("AcpRegistryAdapterV2", () => {
         commandPath: "C:\\tools\\cmdc.exe",
         commandArgs: ["acp"],
       };
-      // Command Code is not Copilot: no deferred tool-exposure header.
       assert.deepEqual(yield* sessionMcpServers(commandCode, { T3_ACP_MCP_HTTP: "1" }), {
-        new: plainHttp("Bearer opened-token"),
-        load: plainHttp("Bearer rotated-token"),
+        new: http("Bearer opened-token", "deferred-proxy"),
+        load: http("Bearer rotated-token", "deferred-proxy"),
       });
       assert.deepEqual(yield* sessionMcpServers(commandCode), {
-        new: stdio("Bearer opened-token"),
-        load: stdio("Bearer rotated-token"),
+        new: stdio("Bearer opened-token", "deferred-proxy"),
+        load: stdio("Bearer rotated-token", "deferred-proxy"),
       });
-      // Any other local agent keeps the stdio bridge.
+      // Any other local agent keeps the stdio bridge with deferred-proxy tool exposure.
       assert.deepEqual(
         yield* sessionMcpServers(
           { source: "local", commandPath: "C:\\tools\\node.exe", commandArgs: ["agent.mjs"] },
           { T3_ACP_MCP_HTTP: "1" },
         ),
-        { new: stdio("Bearer opened-token"), load: stdio("Bearer rotated-token") },
+        {
+          new: stdio("Bearer opened-token", "deferred-proxy"),
+          load: stdio("Bearer rotated-token", "deferred-proxy"),
+        },
       );
     }).pipe(Effect.provide(layerTest)),
   );
