@@ -420,6 +420,7 @@ export const layer: Layer.Layer<
           : {
               initialProviderItemIdentityVersion: providerThread.nativeMetadata.itemIdentityVersion,
             }),
+        ...(runsToRollback.length > 0 ? { openingForRollback: true } : {}),
       });
       if (setAside !== undefined) {
         const { aside } = setAside;

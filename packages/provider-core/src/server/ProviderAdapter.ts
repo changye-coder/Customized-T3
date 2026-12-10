@@ -575,6 +575,8 @@ export interface ProviderAdapterV2OpenSessionInput {
   readonly resumeFromSession?: OrchestrationV2ProviderSession;
   readonly initialNativeThreadId?: string;
   readonly initialProviderItemIdentityVersion?: 2;
+  /** Opening a cold session solely to roll back; replacement-based adapters can skip resuming the old session. */
+  readonly openingForRollback?: boolean;
 }
 
 export interface ProviderAdapterV2EnsureThreadInput {

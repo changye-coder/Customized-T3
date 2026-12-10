@@ -140,6 +140,8 @@ export interface AcpSessionRuntimeOptions {
   readonly authMethodId?: string;
   /** Authenticate before opening: Antigravity selects its credential source from the method. */
   readonly authenticateEagerly?: boolean;
+  /** Timeout for headless `authenticate` calls; omit for interactive sign-in flows. */
+  readonly authenticateTimeout?: Duration.Input;
   readonly mcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
   /** Sent on every session/new, load, resume and fork; omitting them clears an agent's stored roots. */
   readonly additionalDirectories?: ReadonlyArray<string>;
@@ -1434,6 +1436,26 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       }),
     );
 
+  const withAuthenticateTimeout = <A>(
+    effect: Effect.Effect<A, EffectAcpErrors.AcpError>,
+  ): Effect.Effect<A, EffectAcpErrors.AcpError> =>
+    options.authenticateTimeout === undefined
+      ? effect
+      : effect.pipe(
+          Effect.timeoutOrElse({
+            duration: options.authenticateTimeout,
+            orElse: () =>
+              Effect.fail(
+                new EffectAcpErrors.AcpTransportError({
+                  operation: "call-rpc",
+                  method: "authenticate",
+                  detail: "authenticate timed out waiting for RPC response",
+                  cause: undefined,
+                }),
+              ),
+          }),
+        );
+
   const runLoggedRequest = <A>(
     method: string,
     payload: unknown,
@@ -2455,7 +2477,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
         yield* runLoggedRequest(
           "authenticate",
           authenticatePayload,
-          acp.agent.authenticate(authenticatePayload),
+          withAuthenticateTimeout(acp.agent.authenticate(authenticatePayload)),
         );
       },
     );
@@ -2525,7 +2547,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       yield* runLoggedRequest(
         "authenticate",
         authenticatePayload,
-        acp.agent.authenticate(authenticatePayload),
+        withAuthenticateTimeout(acp.agent.authenticate(authenticatePayload)),
       );
     }
     const { sessionId, sessionSetupResult } = yield* setupSession.pipe(
