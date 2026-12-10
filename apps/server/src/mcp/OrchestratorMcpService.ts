@@ -16,6 +16,8 @@ import {
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
+  type OrchestratorMcpAskUserInput,
+  type OrchestratorMcpAskUserResult,
   type OrchestratorMcpCapabilitiesInput,
   type OrchestratorMcpCapabilitiesResult,
   type OrchestratorMcpModelOption,
@@ -56,6 +58,7 @@ import {
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
   ProviderRequestKind,
+  RuntimeRequestId,
   type RuntimeMode,
   type ScheduledTask,
   type ScheduledTaskUpsertInput,
@@ -233,6 +236,10 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpDeleteScheduledTaskInput,
   ) => Effect.Effect<OrchestratorMcpDeleteScheduledTaskResult, OrchestratorMcpFailure>;
+  readonly askUser: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpAskUserInput,
+  ) => Effect.Effect<OrchestratorMcpAskUserResult, OrchestratorMcpFailure>;
   /** Only status reaches the agent, never this value. */
   readonly requestSecret: (
     scope: McpInvocationScope,
@@ -2755,6 +2762,88 @@ const make = Effect.gen(function* () {
         return { scheduledTaskId: existing.id, deleted: true };
       },
     ),
+    askUser: Effect.fn("OrchestratorMcpService.askUser")(function* (scope, input) {
+      const { scope: threadScope, parent } = yield* loadThreadCaller(scope, "t3_ask_user");
+      const threadId = threadScope.thread.threadId;
+      const run = ThreadManagementService.latestActiveRun(parent);
+      if (
+        parent.thread.archivedAt !== null ||
+        parent.thread.deletedAt !== null ||
+        run === undefined ||
+        run.rootNodeId === null ||
+        run.providerInstanceId !== threadScope.thread.providerInstanceId
+      ) {
+        return yield* failure(
+          "parent_not_active",
+          "Asking a question requires an active run owned by this MCP provider session.",
+        );
+      }
+      const usedIds = new Set(Object.getOwnPropertyNames(Object.prototype));
+      const reservedIds = new Set(input.questions.map((question) => question.id?.trim()));
+      const questions = [];
+      let nextId = 1;
+      for (const question of input.questions) {
+        let id = question.id?.trim();
+        if (!id || usedIds.has(id)) {
+          do {
+            id = `q${nextId++}`;
+          } while (reservedIds.has(id));
+        }
+        usedIds.add(id);
+
+        const options = question.options.map((option) => {
+          const label = option.label.trim();
+          const value = option.value?.trim();
+          const preview = option.preview?.trim();
+          return {
+            label,
+            description: option.description?.trim() || label,
+            ...(value ? { value } : {}),
+            ...(preview ? { preview } : {}),
+          };
+        });
+        if (
+          new Set(options.map((option) => option.value ?? option.label)).size !== options.length
+        ) {
+          return yield* failure(
+            "invalid_request",
+            "Each option in a question needs a unique value.",
+          );
+        }
+        questions.push({
+          id,
+          header: question.header.trim(),
+          question: question.question.trim(),
+          options,
+          multiSelect: question.multiSelect ?? false,
+          allowCustomAnswer: question.allowCustomAnswer ?? true,
+          required: question.required ?? true,
+        });
+      }
+      const key = `${stablePart(run.id)}:${stablePart(yield* requestKey(input.clientRequestId))}`;
+      const requestSuffix = `${stablePart(threadId)}:${key}`;
+      const requestId = RuntimeRequestId.make(`user-input-request:${requestSuffix}`);
+      yield* threadManagement
+        .dispatch({
+          type: "user_input_request.record",
+          commandId: stableCommandId({ scope, requestKey: key, operation: "ask-user" }),
+          threadId,
+          runId: run.id,
+          nodeId: run.rootNodeId,
+          requestId,
+          turnItemId: TurnItemId.make(`turn-item:user-input-request:${requestSuffix}`),
+          questions,
+        })
+        .pipe(
+          Effect.mapError(() => failure("orchestration_error", "Could not record the question.")),
+        );
+      return {
+        status: "asked" as const,
+        requestId,
+        message:
+          "The question card is now shown to the user. End your turn now and wait for their reply.",
+      };
+    }),
     requestSecret: Effect.fn("OrchestratorMcpService.requestSecret")(function* (scope, input) {
       const { scope: threadScope, parent } = yield* loadThreadCaller(scope, "request_secret");
       const threadId = threadScope.thread.threadId;

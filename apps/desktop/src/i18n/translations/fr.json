@@ -8,12 +8,12 @@
     " est disponible. Elle peut contenir un correctif."
   ],
   "72dea87608e4858d": ["Mettre à jour vers ", ["version"]],
-  "f5d6ce2d99bfd656": [
+  "f732c5171fc000fa": [
     "Téléchargement de ",
     ["version"],
     ". J3 Code redémarrera une fois le téléchargement terminé."
   ],
-  "0bd4046617777107": [
+  "a765d7aa2c7faa1f": [
     "Téléchargement de ",
     ["version"],
     " (",
@@ -28,12 +28,12 @@
   "518893f91e445430": ["Télécharger ", ["version"]],
   "60372d4553a730fd": "Obtenez une autre version depuis la page des versions.",
   "c53bda742e62e95f": "Ouvrir les versions",
-  "d9798df2bfdb7606": "La politique gérée de votre organisation a empêché J3 Code de démarrer. Envoyez les détails ci-dessous à votre administrateur informatique.",
-  "c92718b6fe31d19d": "J3 Code n’a pas pu démarrer",
+  "d4ca72a00c029b8d": "La politique gérée de votre organisation a empêché J3 Code de démarrer. Envoyez les détails ci-dessous à votre administrateur informatique.",
+  "f98fc1005e9b37ca": "J3 Code n’a pas pu démarrer",
   "2a1bb6d6e945a5e9": "Copier les détails",
   "36376190a4b2e0fa": "Quitter",
   "8ac85f6f6b935f15": "Le serveur n’a écrit aucune sortie.",
-  "c7854618856ecd2f": [
+  "27a4a92846a46cdc": [
     "Version ",
     ["version"],
     ". J3 Code réessaie en arrière-plan. Journaux : ",

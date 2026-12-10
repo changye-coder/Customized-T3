@@ -5,12 +5,15 @@ import type {
   RuntimeRequestId,
 } from "@t3tools/contracts";
 import {
+  APPROVAL_KIND_LABELS,
   type ApprovalTextPart,
   approvalTextParts,
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
+  PUSH_HOOKS_APPROVAL_LABEL,
   PUSH_HOOKS_APPROVAL_QUESTION,
   pushHooksApprovalRows,
+  translateApprovalOptionLabel,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { T, useGT, useMessages, plural, part as gtPart } from "gt-react-native";
 import { type ComponentRef, useRef, useState } from "react";
@@ -32,7 +35,10 @@ export interface PendingApprovalCardProps {
 export function PendingApprovalCard(props: PendingApprovalCardProps) {
   const gt = useGT();
   const m = useMessages();
-  const options: ReadonlyArray<ProviderApprovalOption> = props.approval.options ?? [
+  const options: ReadonlyArray<ProviderApprovalOption> = props.approval.options?.map((option) => ({
+    ...option,
+    label: translateApprovalOptionLabel(option.label, m),
+  })) ?? [
     { decision: "accept", label: gt`Allow once` },
     { decision: "acceptForSession", label: gt`Allow session` },
     {
@@ -44,22 +50,31 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
   const canRespond = props.approval.responseCapability === "live";
   const disabled = !canRespond || props.respondingApprovalId === props.approval.requestId;
   const [explanationOpen, setExplanationOpen] = useState(false);
-  // T3 Code's own question reads as the app asking: a plain sentence, then what it names.
   const { pushHooks } = props.approval;
   const detail =
     !pushHooks && props.approval.detail ? approvalTextParts(props.approval.detail) : null;
   return (
-    <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
-      <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
-        <T>Approval needed</T>
-      </Text>
+    <View className="gap-2.5 rounded-[20px] border border-warning-border bg-card-alt p-4">
+      {canRespond ? (
+        <View className="self-start rounded-md bg-warning px-2 py-1">
+          <Text className="font-t3-bold text-xs text-warning-foreground">
+            <T>Approval needed</T>
+          </Text>
+        </View>
+      ) : null}
       <Text className="font-t3-bold text-lg text-foreground">
-        {pushHooks
-          ? m(PUSH_HOOKS_APPROVAL_QUESTION)
-          : (props.approval.appName ?? props.approval.requestKind)}
+        {m(
+          pushHooks ? PUSH_HOOKS_APPROVAL_LABEL : APPROVAL_KIND_LABELS[props.approval.requestKind],
+        )}
       </Text>
+      {props.approval.appName ? (
+        <Text className="font-sans text-xs text-foreground-muted">{props.approval.appName}</Text>
+      ) : null}
       {pushHooks ? (
         <View className="gap-1.5">
+          <Text className="font-sans text-sm text-foreground">
+            {m(PUSH_HOOKS_APPROVAL_QUESTION)}
+          </Text>
           {pushHooksApprovalRows(pushHooks, m).map((row, index) => (
             // oxlint-disable-next-line react/no-array-index-key -- rows never reorder and two hooks may read alike
             <View key={index} className="gap-0.5">

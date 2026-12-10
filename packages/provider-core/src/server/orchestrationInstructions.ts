@@ -8,9 +8,9 @@ import type { McpToolExposureMode } from "./mcpSession.ts";
 
 const collaborationConfirmationInstructions = {
   confirm:
-    "Present a concise plan and how you will split the work. Wait for the user's confirmation before delegating implementation.",
+    "Present a concise plan and work split. Call `t3_ask_user` with choices to approve delegation, adjust the split, or stay plan-only. Keep custom answers enabled and end your turn to wait for confirmation before delegating implementation.",
   adaptive:
-    "Delegate clear, bounded tasks directly and verify the results. Ask for confirmation first on major architecture tradeoffs, ambiguity, or high-risk changes.",
+    "Delegate clear, bounded tasks directly and verify the results. For major architecture tradeoffs, ambiguity, or high-risk changes, call `t3_ask_user` with concise choices and custom answers enabled. End your turn to wait for the user's decision.",
   autonomous:
     "Make reasonable decisions following AGENTS.md and favoring minimal complexity. Record your rationale and keep delegating, verifying, and fixing until complete, including through long or overnight runs. Pause only for a hard external blocker or before a destructive, irreversible action.",
 } satisfies Record<CollaborationConfirmationPolicy, string>;

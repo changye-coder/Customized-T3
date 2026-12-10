@@ -99,13 +99,14 @@ it("closes an open menu when the branch picker shortcut opens and keeps an open 
   );
   const loadedRefs = AsyncResult.success({
     refs: [
+      { name: "origin/main", current: false, isDefault: false, worktreePath: null, isRemote: true },
       { name: "main", current: true, isDefault: true, worktreePath: null },
       { name: "feature/demo", current: false, isDefault: false, worktreePath: null },
     ],
     isRepo: true,
     hasPrimaryRemote: true,
     nextCursor: null,
-    totalCount: 2,
+    totalCount: 3,
   });
   const refsAtom = Atom.make<typeof loadedRefs | AsyncResult.Initial<never, never>>(
     AsyncResult.initial(true),
@@ -123,6 +124,7 @@ it("closes an open menu when the branch picker shortcut opens and keeps an open 
     .spyOn(vcsEnvironment.refreshLocalStatusForPicker, "run")
     .mockReturnValue(Effect.void as never);
 
+  const checkoutPullRequest = vi.fn();
   function MenuAndBranchPicker() {
     const branchSelectorRef = useRef<BranchToolbarBranchSelectorHandle>(null);
     useChatShortcuts({
@@ -160,6 +162,7 @@ it("closes an open menu when the branch picker shortcut opens and keeps an open 
           effectiveEnvModeOverride="local"
           startFromOrigin={false}
           onStartFromOriginChange={() => {}}
+          onCheckoutPullRequestRequest={checkoutPullRequest}
         />
       </AppAtomRegistryProvider>
     );
@@ -183,9 +186,23 @@ it("closes an open menu when the branch picker shortcut opens and keeps an open 
   await userEvent.keyboard("{Control>}{Shift>}G{/Shift}{/Control}");
   await expect.element(item).not.toBeInTheDocument();
   await expect.element(searchInput).toHaveFocus();
+  await expect.element(page.getByText("Local branches", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Remote branches", { exact: true })).toBeVisible();
 
   await userEvent.type(searchInput, "feat");
   await userEvent.keyboard("{Control>}{Shift>}G{/Shift}{/Control}");
   await expect.element(searchInput).toHaveFocus();
   await expect.element(searchInput).toHaveValue("feat");
+  await expect.element(page.getByText("Local branches", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Remote branches", { exact: true })).not.toBeInTheDocument();
+  await expect.element(page.getByRole("option", { name: /Create new ref/ })).toBeVisible();
+
+  await userEvent.clear(searchInput);
+  await userEvent.type(searchInput, "gh pr checkout 1359");
+  await expect.element(page.getByText("Local branches", { exact: true })).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("option", { name: /Checkout pull request/ }))
+    .toHaveAttribute("data-highlighted");
+  await userEvent.keyboard("{Enter}");
+  expect(checkoutPullRequest).toHaveBeenCalledExactlyOnceWith("1359");
 });

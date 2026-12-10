@@ -602,7 +602,108 @@ describe("AcpRuntimeModel", () => {
     });
     expect(request.detail).toBe("\rgit status\r");
     expect(request.toolCall?.command).toBe("git status");
+    expect(detail({ kind: "execute", rawInput: { command: ["git", "status", "\r"] } })).toBe(
+      "git status \r",
+    );
+    expect(detail({ kind: "execute", rawInput: { executable: "git", args: "\r" } })).toBe("git \r");
     expect(detail({ kind: "execute", rawInput: { command: " \r\n" } })).toBe("Ran command");
+  });
+
+  it.each([
+    { cmd: " git status\r" },
+    { commandLine: " git status\r" },
+    { command_line: " git status\r" },
+    { script: " git status\r" },
+    { executable: " git", args: ["status\r"] },
+  ])("shows the exact command from permission input %j", (rawInput) => {
+    const request = parsePermissionRequest({
+      sessionId: "session-1",
+      options: [],
+      toolCall: { toolCallId: "tool-1", kind: "execute", title: "Ran command", rawInput },
+    });
+
+    expect(request.detail).toBe(" git status\r");
+  });
+
+  it.each([
+    { kind: "edit", rawInput: { file_path: "src/app.ts", content: "replacement" } },
+    { kind: "read", rawInput: { path: "src/app.ts" } },
+    { kind: "read", rawInput: { filePath: "src/app.ts" } },
+    { kind: "read", locations: [{ path: "src/app.ts" }] },
+    { kind: "edit", rawInput: { target_file: "src/app.ts" } },
+    { kind: "edit", rawInput: { files: [{ path: "src/app.ts", content: "replacement" }] } },
+  ] as const)("shows the affected path from a permission request %j", (input) => {
+    const request = parsePermissionRequest({
+      sessionId: "session-1",
+      options: [],
+      toolCall: { toolCallId: "tool-1", title: "Update the app", ...input },
+    });
+
+    expect(request.detail).toBe("src/app.ts");
+  });
+
+  it.each([
+    {
+      tool: { kind: "move", rawInput: { old_path: "old.ts", newPath: "new.ts" } },
+      detail: "old.ts → new.ts",
+    },
+    {
+      tool: { kind: "fetch", rawInput: { uri: "https://example.test/docs" } },
+      detail: "https://example.test/docs",
+    },
+    {
+      tool: { kind: "fetch", title: "Searched files", rawInput: { url: "https://example.test" } },
+      detail: "https://example.test",
+    },
+    {
+      tool: {
+        kind: "execute",
+        title: "Run `git push --force`",
+        rawInput: { cwd: "/repo", path: "/repo" },
+      },
+      detail: "git push --force",
+    },
+    {
+      tool: { kind: "execute", title: "Ran command", rawInput: { args: ["status", "--short"] } },
+      detail: 'args: ["status", "--short"]',
+    },
+    {
+      tool: { kind: "execute", title: "  Check repository status\r" },
+      detail: "  Check repository status\r",
+    },
+    {
+      tool: { kind: "edit", title: "Changed files", rawOutput: { path: "src/app.ts" } },
+      detail: "src/app.ts",
+    },
+    { tool: {}, detail: "Session session-1" },
+  ] as const)("prefers specific permission details for $tool", ({ tool, detail }) => {
+    expect(
+      parsePermissionRequest({
+        sessionId: "session-1",
+        options: [],
+        toolCall: { toolCallId: "tool-1", ...tool },
+      }).detail,
+    ).toBe(detail);
+  });
+
+  it("summarizes unknown permission input without including large bodies", () => {
+    const detail = parsePermissionRequest({
+      sessionId: "session-1",
+      options: [],
+      toolCall: {
+        toolCallId: "tool-1",
+        kind: "execute",
+        title: "Ran command",
+        rawInput: {
+          query: `status ${"x".repeat(10_000)}`,
+          args: { limit: 5, cached: false },
+          content: "binary".repeat(10_000),
+        },
+      },
+    }).detail;
+
+    expect(detail).toMatch(/^query: "status x+…"\nargs: \{limit: 5, cached: false\}$/);
+    expect(detail!.length).toBeLessThan(512);
   });
 
   it("keeps explicitly cleared permission request fields over the tracked tool call", () => {

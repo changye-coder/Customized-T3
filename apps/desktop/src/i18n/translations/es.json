@@ -8,12 +8,12 @@
     " está disponible. Puede incluir una corrección."
   ],
   "72dea87608e4858d": ["Actualizar a ", ["version"]],
-  "f5d6ce2d99bfd656": [
+  "f732c5171fc000fa": [
     "Descargando ",
     ["version"],
     ". J3 Code se reiniciará cuando termine la descarga."
   ],
-  "0bd4046617777107": [
+  "a765d7aa2c7faa1f": [
     "Descargando ",
     ["version"],
     " (",
@@ -28,12 +28,12 @@
   "518893f91e445430": ["Descargar ", ["version"]],
   "60372d4553a730fd": "Consigue otra versión en la página de versiones.",
   "c53bda742e62e95f": "Abrir versiones",
-  "d9798df2bfdb7606": "La política gestionada de tu organización impidió que J3 Code se iniciara. Envía los detalles de abajo a tu administrador de TI.",
-  "c92718b6fe31d19d": "J3 Code no pudo iniciarse",
+  "d4ca72a00c029b8d": "La política gestionada de tu organización impidió que J3 Code se iniciara. Envía los detalles de abajo a tu administrador de TI.",
+  "f98fc1005e9b37ca": "J3 Code no pudo iniciarse",
   "2a1bb6d6e945a5e9": "Copiar detalles",
   "36376190a4b2e0fa": "Salir",
   "8ac85f6f6b935f15": "El servidor no escribió ninguna salida.",
-  "c7854618856ecd2f": [
+  "27a4a92846a46cdc": [
     "Versión ",
     ["version"],
     ". J3 Code lo vuelve a intentar en segundo plano. Registros: ",

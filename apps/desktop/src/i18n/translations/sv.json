@@ -8,12 +8,12 @@
     " är tillgänglig. Den kan innehålla en korrigering."
   ],
   "72dea87608e4858d": ["Uppdatera till ", ["version"]],
-  "f5d6ce2d99bfd656": [
+  "f732c5171fc000fa": [
     "Laddar ner ",
     ["version"],
     ". J3 Code startar om när nedladdningen är klar."
   ],
-  "0bd4046617777107": [
+  "a765d7aa2c7faa1f": [
     "Laddar ner ",
     ["version"],
     " (",
@@ -28,12 +28,12 @@
   "518893f91e445430": ["Ladda ner ", ["version"]],
   "60372d4553a730fd": "Hämta en annan version från versionssidan.",
   "c53bda742e62e95f": "Öppna versioner",
-  "d9798df2bfdb7606": "Din organisations hanterade policy hindrade J3 Code från att starta. Skicka informationen nedan till din IT-administratör.",
-  "c92718b6fe31d19d": "J3 Code kunde inte starta",
+  "d4ca72a00c029b8d": "Din organisations hanterade policy hindrade J3 Code från att starta. Skicka informationen nedan till din IT-administratör.",
+  "f98fc1005e9b37ca": "J3 Code kunde inte starta",
   "2a1bb6d6e945a5e9": "Kopiera detaljer",
   "36376190a4b2e0fa": "Avsluta",
   "8ac85f6f6b935f15": "Servern skrev ingen utdata.",
-  "c7854618856ecd2f": [
+  "27a4a92846a46cdc": [
     "Version ",
     ["version"],
     ". J3 Code försöker igen i bakgrunden. Loggar: ",

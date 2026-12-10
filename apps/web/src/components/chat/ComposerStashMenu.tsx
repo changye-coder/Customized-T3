@@ -238,7 +238,7 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
     <ComposerBanner.Root
       ref={drawerRef}
       tabIndex={-1}
-      className="flex min-h-0 flex-col focus:outline-none after:shrink-0"
+      className="flex min-h-0 flex-col focus:outline-none"
       data-composer-stash-drawer="true"
     >
       <ComposerBanner.Row
@@ -287,7 +287,7 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
                   data-stash-entry={entry.id}
                   data-highlighted={highlightedEntry?.id === entry.id || undefined}
                   className={cn(
-                    "relative rounded-sm",
+                    "relative rounded-lg",
                     highlightedEntry?.id === entry.id && "bg-accent text-accent-foreground",
                   )}
                   onMouseMove={() => {
@@ -301,7 +301,7 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
                   <ComposerBanner.Content>
                     <button
                       type="button"
-                      className="min-w-0 flex-1 cursor-pointer truncate text-start text-foreground/80 outline-none before:absolute before:inset-0 before:rounded-sm focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring"
+                      className="min-w-0 flex-1 cursor-pointer truncate text-start text-foreground/80 outline-none before:absolute before:inset-0 before:rounded-lg focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring"
                       data-stash-restore={entry.id}
                       dir={markdownProseDirection(snippet)}
                       aria-label={gt`Restore stashed prompt: ${{ snippet }}`}

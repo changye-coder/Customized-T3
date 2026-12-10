@@ -13,7 +13,7 @@ import {
 
 describe("Collaborate mode instructions", () => {
   it.each([
-    ["confirm", "Wait for the user's confirmation"],
+    ["confirm", "wait for confirmation before delegating implementation"],
     ["adaptive", "Delegate clear, bounded tasks directly"],
     ["autonomous", "Pause only for a hard external blocker"],
   ] as const)(
@@ -24,6 +24,10 @@ describe("Collaborate mode instructions", () => {
         defaultWorker: null,
       });
       assert.include(instructions, rule);
+      if (confirmationPolicy !== "autonomous") {
+        assert.include(instructions, "`t3_ask_user`");
+        assert.include(instructions, "custom answers enabled");
+      }
       assert.include(instructions, "No default worker is configured");
       assert.include(instructions, "`orchestrator_capabilities`");
       assert.include(instructions, "`delegate_task`");

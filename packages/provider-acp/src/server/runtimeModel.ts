@@ -544,7 +544,7 @@ function normalizeToolCallStatus(
 
 // `verbatim` keeps each string as the agent sent it. An approval shows that text, edges included.
 function normalizeCommandValue(value: unknown, verbatim = false): string | undefined {
-  if (typeof value === "string" && value.trim().length > 0) {
+  if (typeof value === "string") {
     return verbatim ? value : value.trim();
   }
   if (!Array.isArray(value)) {
@@ -553,9 +553,9 @@ function normalizeCommandValue(value: unknown, verbatim = false): string | undef
   const parts: Array<string> = [];
   for (const entry of value) {
     if (typeof entry === "string") {
-      const part = entry.trim();
-      if (part.length > 0) {
-        parts.push(verbatim ? entry : part);
+      const part = verbatim ? entry : entry.trim();
+      if (verbatim || part.length > 0) {
+        parts.push(part);
       }
     }
   }
@@ -571,31 +571,42 @@ function extractCommandFromTitle(title: string | undefined, verbatim = false): s
   return verbatim ? command : command.trim();
 }
 
+function extractRawToolCallCommand(
+  rawInput: unknown,
+  kind: string | undefined,
+  verbatim = false,
+): string | undefined {
+  if (!isRecord(rawInput)) return undefined;
+  // On file tools, `script` can be the contents of a file being edited.
+  const script = kind === "execute" || kind === undefined ? rawInput.script : undefined;
+  for (const value of [
+    rawInput.command,
+    rawInput.cmd,
+    rawInput.commandLine,
+    rawInput.command_line,
+    script,
+  ]) {
+    const command = normalizeCommandValue(value, verbatim);
+    if (command?.trim()) return command;
+  }
+  const executable =
+    typeof rawInput.executable === "string"
+      ? normalizeCommandValue(rawInput.executable, verbatim)
+      : undefined;
+  if (!executable?.trim()) return undefined;
+  const args = normalizeCommandValue(rawInput.args, verbatim);
+  return args ? `${executable} ${args}` : executable;
+}
+
 function extractToolCallCommand(
   rawInput: unknown,
   title: string | undefined,
   kind: string | undefined,
-  verbatim = false,
 ): string | undefined {
-  if (isRecord(rawInput)) {
-    const directCommand = normalizeCommandValue(rawInput.command, verbatim);
-    if (directCommand) {
-      return directCommand;
-    }
-    const executable = typeof rawInput.executable === "string" ? rawInput.executable.trim() : "";
-    const args = normalizeCommandValue(rawInput.args, verbatim);
-    if (executable && args) {
-      return `${executable} ${args}`;
-    }
-    if (executable) {
-      return executable;
-    }
-  }
-  // Only execute tools may treat titles as commands.
-  if (kind !== "execute") {
-    return undefined;
-  }
-  return extractCommandFromTitle(title, verbatim);
+  return (
+    extractRawToolCallCommand(rawInput, kind) ??
+    (kind === "execute" ? extractCommandFromTitle(title) : undefined)
+  );
 }
 
 function filePathFromToolValue(value: unknown): string | undefined {
@@ -1463,6 +1474,98 @@ export function withUnknownChangedPaths(
   return { ...(tracked ?? { toolCallId, data: {} }), changedPaths: "unknown" };
 }
 
+function permissionInputPath(input: Record<string, unknown>): string | undefined {
+  return (
+    filePathFromToolValue(input.path) ??
+    filePathFromToolValue(input.filePath) ??
+    filePathFromToolValue(input.file_path) ??
+    filePathFromToolValue(input.targetFile) ??
+    filePathFromToolValue(input.target_file)
+  );
+}
+
+function permissionInputTarget(toolCall: EffectAcpSchema.RequestPermissionRequest["toolCall"]) {
+  const input = isRecord(toolCall.rawInput) ? toolCall.rawInput : {};
+  const from = filePathFromToolValue(input.oldPath) ?? filePathFromToolValue(input.old_path);
+  const to = filePathFromToolValue(input.newPath) ?? filePathFromToolValue(input.new_path);
+  if (from && to) return `${from} → ${to}`;
+
+  const locations = toolCall.locations ?? [];
+  const files = Array.isArray(input.files) ? input.files : [];
+  const limit = 8;
+  const targets = new Set(
+    [
+      ...locations.slice(0, limit).map(({ path, line }) => {
+        const value = filePathFromToolValue(path);
+        return value && line != null ? `${value}:${line}` : value;
+      }),
+      permissionInputPath(input),
+      from ?? to,
+      ...files
+        .slice(0, limit)
+        .map((file: unknown) =>
+          isRecord(file) ? permissionInputPath(file) : filePathFromToolValue(file),
+        ),
+    ].filter((target) => target !== undefined),
+  );
+  if (targets.size > 0) {
+    const shown = Array.from(targets).slice(0, limit);
+    if (locations.length > limit || files.length > limit || targets.size > limit) shown.push("…");
+    return shown.join("\n");
+  }
+  return filePathFromToolValue(input.url) ?? filePathFromToolValue(input.uri);
+}
+
+const PERMISSION_INPUT_BODY_FIELDS =
+  /^(?:content|contents|body|data|bytes|binary|blob|patch|diff|old_?text|new_?text)$/i;
+
+function summarizePermissionInput(value: unknown, depth = 0): string | undefined {
+  const fieldLimit = 5;
+  if (typeof value === "string" && value.trim()) {
+    const prefix = value.slice(0, 160).replace(/[\uD800-\uDBFF]$/, "");
+    return JSON.stringify(value.length > 160 ? `${prefix}…` : value);
+  }
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (depth > 1) return undefined;
+  if (Array.isArray(value)) {
+    const parts = value.slice(0, fieldLimit).flatMap((entry: unknown) => {
+      const part = summarizePermissionInput(entry, depth + 1);
+      return part === undefined ? [] : [part];
+    });
+    if (value.length > fieldLimit) parts.push("…");
+    return parts.length ? `[${parts.join(", ")}]` : undefined;
+  }
+  if (!isRecord(value)) return undefined;
+  const fields: string[] = [];
+  for (const key of Object.keys(value)) {
+    if (PERMISSION_INPUT_BODY_FIELDS.test(key)) continue;
+    const part = summarizePermissionInput(value[key], depth + 1);
+    if (part === undefined) continue;
+    if (fields.length === fieldLimit) {
+      fields.push("…");
+      break;
+    }
+    fields.push(`${key.length > 80 ? `${key.slice(0, 80)}…` : key}: ${part}`);
+  }
+  if (!fields.length) return undefined;
+  return depth === 0 ? fields.join("\n") : `{${fields.join(", ")}}`;
+}
+
+const GENERIC_PERMISSION_TITLES = new Set([
+  "ran command",
+  "changed files",
+  "read file",
+  "searched files",
+  "tool",
+  "tool call",
+  "terminal",
+]);
+
+function specificPermissionText(text: string | undefined) {
+  const trimmed = text?.trim();
+  return trimmed && !GENERIC_PERMISSION_TITLES.has(trimmed.toLowerCase()) ? text : undefined;
+}
+
 export function parsePermissionRequest(
   params: EffectAcpSchema.RequestPermissionRequest,
 ): AcpPermissionRequest {
@@ -1479,22 +1582,20 @@ export function parsePermissionRequest(
     },
     { fallbackStatus: "pending" },
   );
-  const kind = normalizeToolKind(params.toolCall.kind) ?? "unknown";
-  // The person approves the command or title as the agent sent it, so the card gets its edges too:
-  // a trailing carriage return is part of what would run.
+  const kind = normalizeToolKind(params.toolCall.kind);
+  const { rawInput } = params.toolCall;
   const sentTitle = params.toolCall.title ?? undefined;
   const detail =
-    (toolCall?.command === undefined
-      ? undefined
-      : (extractToolCallCommand(params.toolCall.rawInput, sentTitle, toolCall.kind, true) ??
-        toolCall.command)) ??
-    (toolCall?.title !== undefined && toolCall.title === sentTitle?.trim()
-      ? sentTitle
-      : toolCall?.title) ??
-    toolCall?.detail ??
+    extractRawToolCallCommand(rawInput, kind, true) ??
+    (kind === "execute" ? extractCommandFromTitle(sentTitle, true) : undefined) ??
+    permissionInputTarget(params.toolCall) ??
+    summarizePermissionInput(rawInput) ??
+    specificPermissionText(sentTitle) ??
+    specificPermissionText(toolCall?.detail) ??
+    toolCall?.title ??
     (typeof params.sessionId === "string" ? `Session ${params.sessionId}` : undefined);
   return {
-    kind,
+    kind: kind ?? "unknown",
     ...(detail ? { detail } : {}),
     ...(toolCall ? { toolCall } : {}),
   };

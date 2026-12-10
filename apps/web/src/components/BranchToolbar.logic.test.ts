@@ -20,7 +20,7 @@ import {
   resolveLocalCheckoutBranchMismatch,
   resolveLockedWorkspaceLabel,
   sanitizeNewRefName,
-  shouldIncludeBranchPickerItem,
+  getBranchPickerItems,
   isBranchHoldCurrent,
   offersWorkspaceModes,
   toBranchActionErrorMessage,
@@ -373,27 +373,56 @@ describe("isWorktreeChangeBlocked", () => {
   );
 });
 
-describe("shouldIncludeBranchPickerItem", () => {
-  it("keeps the synthetic checkout PR item visible for gh pr checkout input", () => {
-    expect(
-      shouldIncludeBranchPickerItem({
-        itemValue: "__checkout_pull_request__:1359",
-        normalizedQuery: "gh pr checkout 1359",
-        createBranchItemValue: "__create_new_branch__:gh pr checkout 1359",
-        checkoutPullRequestItemValue: "__checkout_pull_request__:1359",
-      }),
-    ).toBe(true);
+describe("getBranchPickerItems", () => {
+  const branch = (name: string, isRemote?: boolean) => ({
+    name,
+    current: false,
+    isDefault: false,
+    worktreePath: null,
+    ...(isRemote === undefined ? {} : { isRemote }),
   });
 
-  it("surfaces an existing ref matching the sanitized query", () => {
-    expect(
-      shouldIncludeBranchPickerItem({
-        itemValue: "new-branch",
-        normalizedQuery: "new branch",
-        createBranchItemValue: null,
-        checkoutPullRequestItemValue: null,
-      }),
-    ).toBe(true);
+  it("groups matching branches and keeps option indexes independent of headings", () => {
+    const result = getBranchPickerItems({
+      branches: [branch("origin/new-branch", true), branch("main"), branch("new-branch", false)],
+      normalizedQuery: "new branch",
+      createBranchItemValue: "__create_new_branch__:new branch",
+    });
+    expect(result.items).toEqual([
+      "main",
+      "new-branch",
+      "origin/new-branch",
+      "__create_new_branch__:new branch",
+    ]);
+    expect(result.filteredItems).toEqual([
+      "new-branch",
+      "origin/new-branch",
+      "__create_new_branch__:new branch",
+    ]);
+    expect(result.rows).toEqual([
+      { type: "heading", group: "local" },
+      { type: "option", value: "new-branch", index: 0 },
+      { type: "heading", group: "remote" },
+      { type: "option", value: "origin/new-branch", index: 1 },
+      { type: "option", value: "__create_new_branch__:new branch", index: 2 },
+    ]);
+    expect(result.rowIndexByOption).toEqual([1, 3, 4]);
+  });
+
+  it("keeps checkout and create actions without empty headings for a pull request query", () => {
+    const checkout = "__checkout_pull_request__:1359";
+    const create = "__create_new_branch__:gh pr checkout 1359";
+    const result = getBranchPickerItems({
+      branches: [branch("main"), branch("origin/main", true)],
+      normalizedQuery: "gh pr checkout 1359",
+      createBranchItemValue: create,
+      checkoutPullRequestItemValue: checkout,
+    });
+    expect(result.filteredItems).toEqual([checkout, create]);
+    expect(result.rows).toEqual([
+      { type: "option", value: checkout, index: 0 },
+      { type: "option", value: create, index: 1 },
+    ]);
   });
 });
 
