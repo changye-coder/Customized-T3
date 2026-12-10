@@ -1576,9 +1576,9 @@ export function parsePermissionRequest(
   const sentTitle = params.toolCall.title ?? undefined;
   const detail =
     extractRawToolCallCommand(rawInput, kind, true) ??
+    (kind === "execute" ? extractCommandFromTitle(sentTitle, true) : undefined) ??
     permissionInputTarget(params.toolCall) ??
     summarizePermissionInput(rawInput) ??
-    (kind === "execute" ? extractCommandFromTitle(sentTitle, true) : undefined) ??
     specificPermissionText(sentTitle) ??
     specificPermissionText(toolCall?.detail) ??
     toolCall?.title ??
