@@ -10,9 +10,9 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { vcsEnvironment } from "../state/vcs";
 import { BranchPicker, BranchPickerRefItem } from "./BranchPicker";
 import {
+  getBranchPickerItems,
   resolveBranchTriggerLabel,
   sanitizeNewRefName,
-  shouldIncludeBranchPickerItem,
 } from "./BranchToolbar.logic";
 import { MiddleTruncate } from "./ui/middle-truncate";
 import { Button } from "./ui/button";
@@ -93,16 +93,10 @@ export function WorktreeBaseBranchPicker({
     messages,
   );
   const branchByName = new Map(branches.refs.map((branch) => [branch.name, branch]));
-  const items = [...branchByName.keys()];
-  const normalizedQuery = trimAsciiWhitespace(query).toLowerCase();
-  const filteredItems = items.filter((itemValue) =>
-    shouldIncludeBranchPickerItem({
-      itemValue,
-      normalizedQuery,
-      createBranchItemValue: null,
-      checkoutPullRequestItemValue: null,
-    }),
-  );
+  const branchPickerItems = getBranchPickerItems({
+    branches: branchByName.values(),
+    normalizedQuery: trimAsciiWhitespace(query).toLowerCase(),
+  });
   const hasNextPage = branches.data?.nextCursor != null;
   const shown = branches.refs.length;
   const total = branches.data?.totalCount ?? 0;
@@ -127,8 +121,7 @@ export function WorktreeBaseBranchPicker({
   };
   return (
     <BranchPicker
-      items={items}
-      filteredItems={filteredItems}
+      options={branchPickerItems}
       value={value || null}
       query={query}
       onQueryChange={setQuery}

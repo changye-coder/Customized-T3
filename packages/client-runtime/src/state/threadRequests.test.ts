@@ -13,6 +13,7 @@ import {
   type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { mFallback, type M } from "gt-i18n";
 import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
 import * as Cause from "effect/Cause";
 import { applyOrchestrationV2ProjectionEvent } from "./orchestrationV2Projection.ts";
@@ -32,6 +33,7 @@ import {
   pruneResolvedUserInputDrafts,
   resolvedQuestionDraftKeys,
   seedUserInputDraftAnswers,
+  translateApprovalOptionLabel,
   userInputDraftKey,
   type ApprovalResponder,
   type ThreadRequestsResolved,
@@ -765,6 +767,43 @@ it("leaves a joiner or a presentation selector alone only inside an emoji", () =
   );
   // Tag characters are named, in a flag as well.
   expect(named("\u{1F3F4}\u{E0067}\u{E0062}\u{E007F}")).toBe("\u{1F3F4}<U+E0067U+E0062U+E007F>");
+});
+
+it.each([
+  "Allow once",
+  "Allow always",
+  "Always allow",
+  "Always allow this session",
+  "Allow session",
+  "Allow",
+  "Approve",
+  "Approve once",
+  "Approve always",
+  "Deny",
+  "Always deny",
+  "Decline",
+  "Reject",
+  "Reject once",
+  "Reject always",
+  "Cancel",
+])("resolves the canonical approval label %s regardless of case and padding", (label) => {
+  const resolved = vi.fn();
+  const resolve: M = (message) => {
+    resolved(message);
+    return mFallback(message);
+  };
+  expect(translateApprovalOptionLabel(` ${label.toUpperCase()}\n`, resolve)).toBe(label);
+  expect(resolved).toHaveBeenCalledOnce();
+});
+
+it("returns custom approval labels verbatim without resolving them", () => {
+  const resolve: M = () => {
+    throw new Error("Custom labels must bypass translation");
+  };
+  const label = " Always allow Safari\n";
+  expect(translateApprovalOptionLabel(label, resolve)).toBe(label);
+  expect(translateApprovalOptionLabel("constructor", resolve)).toBe("constructor");
+  expect(translateApprovalOptionLabel("ALLOW ONCE")).toBe("Allow once");
 });
 
 it("merges named characters that stand together into one part", () => {

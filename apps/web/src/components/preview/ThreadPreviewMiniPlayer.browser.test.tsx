@@ -174,8 +174,7 @@ it("paints the composer suggestion menu over the floating player", async () => {
   container.style.cssText = "display:flex;height:100vh";
   const composer = document.createElement("div");
   composer.dataset.chatComposerForm = "true";
-  composer.style.cssText =
-    "position:fixed;left:0;right:0;bottom:0;height:80px;--chat-composer-drawer-inset:0rem";
+  composer.style.cssText = "position:fixed;left:0;right:0;bottom:0;height:80px";
   document.body.append(composer);
   using _composer = { [Symbol.dispose]: () => composer.remove() };
   await using screen = await render(

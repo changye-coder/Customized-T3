@@ -1,8 +1,10 @@
 import {
   EnvironmentId,
+  EventId,
   MessageId,
   NodeId,
   type OrchestratorMcpThreadReadResult,
+  type OrchestrationV2InternalCommand,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   ProjectId,
@@ -35,6 +37,7 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import { emptyProjection } from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
@@ -1443,6 +1446,129 @@ it("readThread and sendToThread reach threads in other projects", async () => {
       .sendToThread(makeScope(), { threadId: foreignThreadId, message: "after stop" })
       .pipe(Effect.flip);
     expect(stopped.code).toBe("parent_not_active");
+  }).pipe(Effect.provide(layer), Effect.runPromise);
+});
+
+it("askUser records normalized questions under the caller's active run without waiting", async () => {
+  const thread = baseThread({
+    threadId: parentThreadId,
+    title: "Parent",
+    instanceId: parentInstanceId,
+    model: "gpt-5.4",
+  });
+  const run = {
+    ...makeRun({ id: activeRunId, ordinal: 1, status: "running" }),
+    threadId: parentThreadId,
+    rootNodeId: taskId,
+    providerThreadId: null,
+    userMessageId: MessageId.make("ask-user-prompt"),
+    activeAttemptId: null,
+    checkpointId: null,
+    contextHandoffId: null,
+  };
+  const projection = emptyProjection({
+    id: EventId.make("ask-user-thread-created"),
+    type: "thread.created",
+    threadId: parentThreadId,
+    occurredAt: now,
+    payload: {
+      ...thread,
+      activeProviderThreadId: null,
+      forkedFrom: null,
+      settledOverride: null,
+      settledAt: null,
+      lastVisitedAt: null,
+    },
+  });
+  const recorded: Array<
+    Extract<OrchestrationV2InternalCommand, { type: "user_input_request.record" }>
+  > = [];
+  let runs = [run];
+  const layer = layerOrchestratorService.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadRecords: () => Effect.sync(() => ({ ...projection, runs })),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              if (command.type !== "user_input_request.record")
+                throw new Error("Unexpected command");
+              recorded.push(command);
+              return { sequence: 1, storedEvents: [] };
+            }),
+        }),
+        ServerSettings.layerTest(),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+        Layer.mock(ProjectService.ProjectService)({}),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
+        NodeCrypto.layer,
+      ),
+    ),
+  );
+
+  await Effect.gen(function* () {
+    const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+    const question = {
+      header: " Plan ",
+      question: " Proceed with the plan? ",
+      options: [
+        { label: " Continue ", value: " approve ", description: " ", preview: " Plan details " },
+      ],
+    };
+    const input = {
+      clientRequestId: "confirm-plan",
+      questions: [
+        question,
+        { ...question, id: " q1 ", multiSelect: true, allowCustomAnswer: false, required: false },
+        { ...question, id: "q1" },
+      ],
+    };
+    const result = yield* service.askUser(makeScope(), input);
+    const retry = yield* service.askUser(makeScope(), input);
+    expect(retry).toEqual(result);
+    expect(recorded[1]).toEqual(recorded[0]);
+    expect(result.status).toBe("asked");
+    expect(recorded[0]).toMatchObject({
+      threadId: parentThreadId,
+      runId: activeRunId,
+      nodeId: taskId,
+      requestId: result.requestId,
+      questions: [
+        {
+          id: "q2",
+          header: "Plan",
+          question: "Proceed with the plan?",
+          options: [
+            {
+              label: "Continue",
+              value: "approve",
+              description: "Continue",
+              preview: "Plan details",
+            },
+          ],
+          multiSelect: false,
+          allowCustomAnswer: true,
+          required: true,
+        },
+        { id: "q1", multiSelect: true, allowCustomAnswer: false, required: false },
+        { id: "q3" },
+      ],
+    });
+    const invalid = yield* service
+      .askUser(makeScope(), {
+        questions: [
+          { ...question, options: [...question.options, { label: "Accept", value: "approve" }] },
+        ],
+      })
+      .pipe(Effect.flip);
+    expect(invalid.code).toBe("invalid_request");
+    runs = [];
+    const inactive = yield* service.askUser(makeScope(), input).pipe(Effect.flip);
+    expect(inactive.code).toBe("parent_not_active");
+    expect(recorded).toHaveLength(2);
   }).pipe(Effect.provide(layer), Effect.runPromise);
 });
 

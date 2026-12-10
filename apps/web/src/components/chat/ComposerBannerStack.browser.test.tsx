@@ -12,6 +12,8 @@ import {
   NoticeText,
   type ComposerBannerStackItem,
 } from "./ComposerBannerStack";
+import { ComposerCommandMenuLayer } from "./ComposerCommandMenuLayer";
+import { ComposerSurface, composerMainSurfaceClassName } from "./ComposerSurface";
 
 function notice(title: string, group?: ComposerBannerStackItem["group"]): ComposerBannerStackItem {
   return { id: title, variant: "default", icon: <InfoIcon />, title, ...(group ? { group } : {}) };
@@ -38,6 +40,78 @@ it("leaves the next attachment its own top edge when there are no notices", asyn
   const surface = getComputedStyle(screen.getByTestId("drawer").element(), "::before");
   expect(surface.borderTopWidth).toBe("1px");
   expect(surface.borderTopLeftRadius).not.toBe("0px");
+});
+
+it("renders stacked notices and drawers as separate rounded cards above the composer", async () => {
+  await using screen = await render(
+    <div style={{ width: "32rem" }}>
+      <ComposerSurface.Shell data-testid="shell">
+        <ComposerSurface.Host>
+          <ComposerBanner.Dock>
+            <ComposerBanner.Column>
+              <ComposerBannerStack
+                items={[notice("Offline", "environment"), notice("Branch changed")]}
+              />
+              <ComposerBanner.Attachment>
+                <ComposerBanner.Root data-testid="drawer">Approval</ComposerBanner.Root>
+              </ComposerBanner.Attachment>
+            </ComposerBanner.Column>
+          </ComposerBanner.Dock>
+          <div data-testid="composer" className={composerMainSurfaceClassName("h-16")}>
+            Composer
+          </div>
+        </ComposerSurface.Host>
+      </ComposerSurface.Shell>
+    </div>,
+  );
+
+  const cards = Array.from(
+    screen.container.querySelectorAll<HTMLElement>('[data-composer-banner-surface="attached"]'),
+  );
+  expect(cards).toHaveLength(3);
+  const composerRect = screen.getByTestId("composer").element().getBoundingClientRect();
+
+  for (const card of cards) {
+    const style = getComputedStyle(card, "::before");
+    expect(style.borderTopWidth).toBe("1px");
+    expect(style.borderBottomWidth).toBe("1px");
+    expect(style.borderTopLeftRadius).toBe("16px");
+    expect(style.borderBottomLeftRadius).toBe("16px");
+    const rect = card.getBoundingClientRect();
+    expect(rect.left).toBeCloseTo(composerRect.left, 1);
+    expect(rect.width).toBeCloseTo(composerRect.width, 1);
+  }
+
+  for (let index = 0; index < cards.length - 1; index += 1) {
+    const gap =
+      cards[index + 1]!.getBoundingClientRect().top - cards[index]!.getBoundingClientRect().bottom;
+    expect(gap).toBeCloseTo(8, 1);
+  }
+
+  const dockGap = composerRect.top - cards.at(-1)!.getBoundingClientRect().bottom;
+  expect(dockGap).toBeCloseTo(8, 1);
+  expect(getComputedStyle(screen.getByTestId("shell").element(), "::before").display).toBe("none");
+});
+
+it("positions the command menu layer full-width above the composer with a floating gap", async () => {
+  const composer = document.createElement("div");
+  composer.dataset.chatComposerForm = "true";
+  composer.style.cssText = "position:fixed;left:40px;bottom:24px;width:480px;height:80px";
+  document.body.append(composer);
+  using _composer = { [Symbol.dispose]: () => composer.remove() };
+
+  await using _screen = await render(
+    <ComposerCommandMenuLayer anchor={composer}>
+      <div data-testid="menu" style={{ height: 120 }} />
+    </ComposerCommandMenuLayer>,
+  );
+
+  const layer = document.querySelector<HTMLElement>('[data-composer-drawer-layer="true"]')!;
+  const composerRect = composer.getBoundingClientRect();
+  const layerRect = layer.getBoundingClientRect();
+  expect(layerRect.left).toBeCloseTo(composerRect.left, 1);
+  expect(layerRect.width).toBeCloseTo(composerRect.width, 1);
+  expect(composerRect.top - layerRect.bottom).toBeCloseTo(8, 1);
 });
 
 function noticeRow(width: string, children: ReactNode) {

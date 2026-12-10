@@ -19,10 +19,10 @@ import {
   ComboboxStatus,
 } from "./ui/combobox";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import type { getBranchPickerItems } from "./BranchToolbar.logic";
 
 export function BranchPicker({
-  items,
-  filteredItems,
+  options: { items, filteredItems, rows, rowIndexByOption },
   value,
   query,
   onQueryChange,
@@ -41,8 +41,7 @@ export function BranchPicker({
   getItemType,
   children,
 }: {
-  items: string[];
-  filteredItems: string[];
+  options: ReturnType<typeof getBranchPickerItems>;
   value: string | null;
   query: string;
   onQueryChange: (value: string) => void;
@@ -94,11 +93,12 @@ export function BranchPicker({
       virtualized
       onItemHighlighted={(value, eventDetails) => {
         highlightedValueRef.current = typeof value === "string" ? value : null;
-        if (!open || eventDetails.index < 0 || eventDetails.reason !== "keyboard") {
+        const rowIndex = rowIndexByOption[eventDetails.index];
+        if (!open || rowIndex === undefined || eventDetails.reason !== "keyboard") {
           return;
         }
         void branchListRef.current?.scrollIndexIntoView?.({
-          index: eventDetails.index,
+          index: rowIndex,
           animated: false,
         });
       }}
@@ -137,13 +137,28 @@ export function BranchPicker({
           ) : null}
           <div className="relative flex min-h-0 w-full max-h-56 flex-1 flex-col overflow-hidden">
             <ComboboxListVirtualized className="flex size-full min-h-0 min-w-0 flex-col">
-              <LegendList<string>
+              <LegendList
                 ref={branchScrollRef}
-                data={filteredItems}
+                data={rows}
                 initialScrollOffset={0}
-                keyExtractor={(item) => item}
-                {...(getItemType ? { getItemType } : {})}
-                renderItem={({ item, index }) => renderItem(item, index)}
+                keyExtractor={(row) =>
+                  row.type === "heading" ? `heading:${row.group}` : row.value
+                }
+                getItemType={(row) =>
+                  row.type === "heading" ? "heading" : (getItemType?.(row.value) ?? "branch")
+                }
+                renderItem={({ item }) =>
+                  item.type === "heading" ? (
+                    <div
+                      role="presentation"
+                      className="px-2.5 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground"
+                    >
+                      {item.group === "local" ? <T>Local branches</T> : <T>Remote branches</T>}
+                    </div>
+                  ) : (
+                    renderItem(item.value, item.index)
+                  )
+                }
                 extraData={renderItem}
                 estimatedItemSize={28}
                 drawDistance={336}

@@ -3,6 +3,7 @@ import {
   type ProviderApprovalOption,
   type RuntimeRequestId,
 } from "@t3tools/contracts";
+import { translateApprovalOptionLabel } from "@t3tools/client-runtime/state/thread-requests";
 import { msg, useGT, useMessages } from "gt-react";
 import { memo } from "react";
 import { EllipsisIcon, TriangleAlertIcon } from "lucide-react";
@@ -13,7 +14,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import type { Unresolved } from "~/i18n/messages";
 
 interface ComposerPendingApprovalActionsProps {
-  presentation?: "composer" | "inline";
+  presentation?: "composer" | "inline" | "card";
   requestId: RuntimeRequestId;
   isResponding: boolean;
   canRespond: boolean;
@@ -52,10 +53,11 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
 }: ComposerPendingApprovalActionsProps) {
   const gt = useGT();
   const m = useMessages();
-  // Provider options carry server-authored labels; only the built-in defaults are translated.
   const options: ReadonlyArray<ProviderApprovalOption> =
-    providerOptions ??
-    DEFAULT_APPROVAL_OPTIONS.map((option) => ({ ...option, label: m(option.label) }));
+    providerOptions?.map((option) => ({
+      ...option,
+      label: translateApprovalOptionLabel(option.label, m),
+    })) ?? DEFAULT_APPROVAL_OPTIONS.map((option) => ({ ...option, label: m(option.label) }));
   const primaryOptions = options.filter(
     (option) => option.decision === "decline" || option.decision === "accept",
   );
@@ -96,8 +98,14 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
             <Button
               key={option.decision}
               {...buttonProps}
-              size="xs"
-              variant={option.decision === "accept" ? "default" : "outline"}
+              size={presentation === "card" ? "sm" : "xs"}
+              variant={
+                option.decision === "accept"
+                  ? "default"
+                  : presentation === "card"
+                    ? "destructive-outline"
+                    : "outline"
+              }
             >
               {content}
             </Button>
@@ -116,7 +124,11 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
               presentation === "inline" ? (
                 <InlineButton tone="muted" aria-label={gt`More approval options`} />
               ) : (
-                <Button size="icon-xs" variant="outline" aria-label={gt`More approval options`} />
+                <Button
+                  size={presentation === "card" ? "icon-sm" : "icon-xs"}
+                  variant="outline"
+                  aria-label={gt`More approval options`}
+                />
               )
             }
           >

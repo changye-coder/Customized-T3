@@ -208,4 +208,38 @@ it.layer(NodeServices.layer)("providerStatusCache", (it) => {
       fallbackCodex,
     );
   });
+
+  it("preserves cached iconUrl when fallback snapshot has none yet", () => {
+    const extractedIcon =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII=";
+    const explicitIcon =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const acpDriver = ProviderDriverKind.make("acpRegistry");
+    const cached = makeProvider(acpDriver, {
+      instanceId: ProviderInstanceId.make("acpRegistry_dsh"),
+      iconUrl: extractedIcon,
+    });
+    const fallbackWithoutIcon = makeProvider(acpDriver, {
+      instanceId: ProviderInstanceId.make("acpRegistry_dsh"),
+    });
+    const fallbackWithExplicitIcon = makeProvider(acpDriver, {
+      instanceId: ProviderInstanceId.make("acpRegistry_dsh"),
+      iconUrl: explicitIcon,
+    });
+
+    assert.strictEqual(
+      hydrateCachedProvider({
+        cachedProvider: cached,
+        fallbackProvider: fallbackWithoutIcon,
+      }).iconUrl,
+      extractedIcon,
+    );
+    assert.strictEqual(
+      hydrateCachedProvider({
+        cachedProvider: cached,
+        fallbackProvider: fallbackWithExplicitIcon,
+      }).iconUrl,
+      explicitIcon,
+    );
+  });
 });
