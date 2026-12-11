@@ -129,12 +129,15 @@ const assignDescendants = (job: bigint, rootPid: number, rootCreated: bigint) =>
       seen.add(pid);
       const child = openProcess(pid);
       if (child === 0n) continue;
-      const created = creationTime(child);
-      if (created !== undefined && created >= rootCreated && assign(job, child)) {
-        held.add(pid);
-        grew = true;
+      try {
+        const created = creationTime(child);
+        if (created !== undefined && created >= rootCreated && assign(job, child)) {
+          held.add(pid);
+          grew = true;
+        }
+      } finally {
+        call("CloseHandle", [child], false);
       }
-      call("CloseHandle", [child], false);
     }
   }
 };
@@ -149,10 +152,21 @@ export function windowsKillJob(pid: number): (() => void) | undefined {
   try {
     const job = call("CreateJobObjectW", [0n, 0n], true) as bigint;
     if (job === 0n) return undefined;
-    const target = openProcess(pid);
-    const assigned = target !== 0n && assign(job, target);
-    const created = assigned ? creationTime(target) : undefined;
-    if (target !== 0n) call("CloseHandle", [target], false);
+    let assigned = false;
+    let created: bigint | undefined;
+    try {
+      const target = openProcess(pid);
+      if (target !== 0n) {
+        try {
+          assigned = assign(job, target);
+          created = assigned ? creationTime(target) : undefined;
+        } finally {
+          call("CloseHandle", [target], false);
+        }
+      }
+    } catch {
+      assigned = false;
+    }
     if (!assigned) {
       call("CloseHandle", [job], false);
       return undefined;
