@@ -10,7 +10,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
-import { sanitizeNewRefName } from "@t3tools/shared/git";
+import { refSearchMatches, sanitizeNewRefName } from "@t3tools/shared/git";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { toSortableTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -33,6 +33,7 @@ export interface EnvironmentOption {
   projectId: ProjectId | null;
   label: string;
   isPrimary: boolean;
+  pinned?: boolean;
   machine: EnvironmentMachineKind;
 }
 
@@ -226,6 +227,17 @@ export function resolveDraftEnvModeAfterBranchChange(input: {
     return "worktree";
   }
   return "local";
+}
+
+/** A remote base, or the default base each machine fills in for itself, resolves on any machine,
+ * so it keeps Auto balance. Any other branch exists only on this machine and pins it. */
+export function resolveEnvironmentSelectionAfterBranchChange(input: {
+  automatic: boolean;
+  remoteBase: boolean;
+  current: "auto" | "manual" | undefined;
+}): "auto" | "manual" {
+  const { automatic, remoteBase, current } = input;
+  return automatic || remoteBase ? (current ?? "auto") : "manual";
 }
 
 export function resolveBranchToolbarValue(input: {
@@ -440,10 +452,13 @@ export function getBranchPickerItems(input: {
     let hasHeading = false;
     for (const { name } of branches) {
       items.push(name);
-      const lowerName = name.toLowerCase();
       if (
-        !lowerName.includes(input.normalizedQuery) &&
-        !(sanitizedQuery && lowerName.includes(sanitizedQuery))
+        !refSearchMatches(name, input.normalizedQuery) &&
+        !(
+          sanitizedQuery.length > 0 &&
+          sanitizedQuery !== input.normalizedQuery &&
+          refSearchMatches(name, sanitizedQuery)
+        )
       ) {
         continue;
       }

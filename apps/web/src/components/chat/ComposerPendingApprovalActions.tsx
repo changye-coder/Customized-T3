@@ -80,9 +80,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
         const content = (
           <>
             {option.warning ? <TriangleAlertIcon className="size-3 shrink-0" /> : null}
-            <span className={presentation === "inline" ? "whitespace-normal" : "max-w-40 truncate"}>
-              {option.label}
-            </span>
+            <span>{option.label}</span>
           </>
         );
         const button =
@@ -98,7 +96,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
             <Button
               key={option.decision}
               {...buttonProps}
-              size={presentation === "card" ? "sm" : "xs"}
+              size={presentation === "card" ? "sm-multiline" : "xs"}
               variant={
                 option.decision === "accept"
                   ? "default"
@@ -132,11 +130,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
               )
             }
           >
-            {presentation === "inline" ? (
-              gt({ context: "button that opens more approval options" })`More`
-            ) : (
-              <EllipsisIcon />
-            )}
+            <EllipsisIcon />
           </MenuTrigger>
           <MenuPopup {...composerFloatingLayerProps} side="top" align="end" width="content">
             {moreOptions.map((option) => {

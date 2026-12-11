@@ -207,7 +207,7 @@ describe("custom endpoint model resolution", () => {
       executablePath: "claude",
       abortController: new AbortController(),
       environment: {},
-      settingsFilePath: "/tmp/t3code-claude-settings-test.json",
+      settingsFile: "/tmp/t3code-claude-settings-test.json",
       cwd: undefined,
       managedMcpConfig: false,
       spawnVia: undefined,
