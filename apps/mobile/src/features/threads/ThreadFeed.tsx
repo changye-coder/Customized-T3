@@ -144,6 +144,7 @@ import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspace
 import { useDeviceType } from "../../native/native-layout-metrics";
 import { isDuoDevice } from "../../lib/device-type";
 import {
+  isValidElement,
   memo,
   useCallback,
   useEffect,
@@ -214,7 +215,12 @@ import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { downloadAndShareAttachment } from "../../lib/attachmentDownload";
 import type { AttachPreviewFile } from "../../lib/mediaActionsSource";
 import { splitMarkdownDetails } from "../../lib/markdownDetails";
-import { markdownReferenceDefinitions, withReferenceDefinitions } from "../../lib/markdownDocument";
+import {
+  markdownForNativeParsing,
+  markdownReferenceDefinitions,
+  splitStandaloneMarkdownImages,
+  withReferenceDefinitions,
+} from "../../lib/markdownDocument";
 import { hasWideMarkdownBlock } from "../../lib/wideMarkdownBlocks";
 import {
   SelectableMarkdownText,
@@ -1615,10 +1621,10 @@ function AssistantMarkdownBlocks(props: {
         );
       }
       if (segment.markdown.trim().length === 0) return null;
-      const markdownProps = {
-        markdown: renderCodexInlineDirectivesAsMarkdown(
-          withReferenceDefinitions(segment.markdown, definitions),
-        ),
+      const preparedMarkdown = renderCodexInlineDirectivesAsMarkdown(
+        withReferenceDefinitions(segment.markdown, definitions),
+      );
+      const baseMarkdownProps = {
         skills: props.skills,
         models: props.models,
         textStyle: props.markdownStyles.nativeTextStyle,
@@ -1629,15 +1635,56 @@ function AssistantMarkdownBlocks(props: {
         ...props.linkHandlers,
         renderImage: props.renderImage,
       };
-      return props.readAloud ? (
-        <ReadAloudMarkdownText
-          key={`markdown:${offset}`}
-          {...markdownProps}
-          readAloud={props.readAloud}
-        />
-      ) : (
-        <SelectableMarkdownText key={`markdown:${offset}`} {...markdownProps} />
-      );
+      const renderChunk = (chunkMarkdown: string, key: string) =>
+        props.readAloud ? (
+          <ReadAloudMarkdownText
+            key={key}
+            {...baseMarkdownProps}
+            markdown={chunkMarkdown}
+            readAloud={props.readAloud}
+          />
+        ) : (
+          <SelectableMarkdownText key={key} {...baseMarkdownProps} markdown={chunkMarkdown} />
+        );
+      if (Platform.OS === "android") {
+        const fileEmbedLabel = props.linkHandlers.fileEmbedLabel;
+        const androidParts = splitStandaloneMarkdownImages(
+          markdownForNativeParsing(preparedMarkdown),
+          fileEmbedLabel ? (href) => fileEmbedLabel(href, true) === null : undefined,
+        );
+        if (androidParts) {
+          const imageCounts = new Map<string, number>();
+          let markdownIndex = 0;
+          return androidParts.map((part, partIndex) => {
+            if (part.kind === "image") {
+              const occurrence = imageCounts.get(part.href) ?? 0;
+              imageCounts.set(part.href, occurrence + 1);
+              const element = props.renderImage({
+                href: part.href,
+                alt: part.alt,
+                title: part.title,
+              });
+              if (isValidElement(element)) {
+                const previous = partIndex > 0 ? androidParts[partIndex - 1] : undefined;
+                return (
+                  <View
+                    key={`image:${offset}:${part.href}:${occurrence}`}
+                    style={{
+                      marginTop: partIndex === 0 || previous?.kind === "image" ? 0 : 8,
+                      marginBottom: partIndex === androidParts.length - 1 ? 0 : 12,
+                    }}
+                  >
+                    {element}
+                  </View>
+                );
+              }
+              return renderChunk(part.raw, `image-raw:${offset}:${part.href}:${occurrence}`);
+            }
+            return renderChunk(part.markdown, `markdown:${offset}:${markdownIndex++}`);
+          });
+        }
+      }
+      return renderChunk(preparedMarkdown, `markdown:${offset}`);
     });
   });
 }
