@@ -588,11 +588,17 @@ function markdownWithImageParagraphs(markdown: string): string {
       const before = source.slice(blockStart, start);
       const after = source.slice(end, blockEnd);
       const ownsLine = /(?:^|\r|\n)[ \t]*$/.test(before) && /^[ \t]*\\?(?:\r\n?|\n|$)/.test(after);
-      if (before.trim() && (ownsLine || (trailingStart !== undefined && index >= trailingStart))) {
+      const endsLine = /^[ \t]*\\?(?:\r\n?|\n|$)/.test(after);
+      if (
+        before.trim() &&
+        (ownsLine || endsLine || (trailingStart !== undefined && index >= trailingStart))
+      ) {
         const gap = /[ \t]*(?:\\?(?:\r\n?|\n)[ \t]*)?$/.exec(before)![0];
         split(start - gap.length, gap);
       }
-      if (ownsLine && after.trim()) split(end, /^[ \t]*\\?(?:\r\n?|\n)[ \t]*/.exec(after)![0]);
+      if ((ownsLine || endsLine) && after.trim()) {
+        split(end, /^[ \t]*\\?(?:\r\n?|\n)[ \t]*/.exec(after)![0]);
+      }
     });
   }
   return applyMarkdownEdits(
@@ -654,6 +660,118 @@ export function markdownWithNativeAutolinks(markdown: string): string {
   };
   visit(autolinkParser.runSync(autolinkParser.parse(source), source));
   return applyMarkdownEdits(markdown, edits);
+}
+
+export type StandaloneMarkdownImagePart =
+  | { readonly kind: "markdown"; readonly markdown: string; readonly sourceOffset: number }
+  | {
+      readonly kind: "image";
+      readonly href: string;
+      readonly alt: string | null;
+      readonly title: string | null;
+      readonly raw: string;
+      readonly sourceOffset: number;
+    };
+
+/**
+ * Splits top-level standalone image paragraphs out of Markdown so Android can stack them in normal
+ * Yoga flow instead of floating them in enriched-markdown's absolute overlay layer.
+ */
+export function splitStandaloneMarkdownImages(
+  markdown: string,
+  shouldSplitImage?: (href: string) => boolean,
+): ReadonlyArray<StandaloneMarkdownImagePart> | null {
+  if (!markdown.includes("![")) return null;
+  const [bom, source] = splitLeadingBom(markdown);
+  const root = parse(markdown);
+  const definitions = new Map<string, { readonly url: string; readonly title: string | null }>();
+  const collectDefinitions = (node: MarkdownNode) => {
+    if (node.type === "definition") {
+      const identifier = node.identifier.toUpperCase();
+      if (!definitions.has(identifier)) {
+        definitions.set(identifier, { url: node.url, title: node.title ?? null });
+      }
+    }
+    if ("children" in node) node.children.forEach(collectDefinitions);
+  };
+  collectDefinitions(root);
+
+  const standaloneImages: Array<{
+    readonly start: number;
+    readonly end: number;
+    readonly href: string;
+    readonly alt: string | null;
+    readonly title: string | null;
+  }> = [];
+
+  for (const block of root.children) {
+    if (block.type !== "paragraph" || block.children.length !== 1) continue;
+    const start = block.position?.start.offset;
+    const end = block.position?.end.offset;
+    if (start === undefined || end === undefined) continue;
+    const child = block.children[0]!;
+    if (child.type === "image") {
+      if (shouldSplitImage && !shouldSplitImage(child.url)) continue;
+      standaloneImages.push({
+        start,
+        end,
+        href: child.url,
+        alt: child.alt || null,
+        title: child.title || null,
+      });
+    } else if (child.type === "imageReference") {
+      const definition = definitions.get(child.identifier.toUpperCase());
+      if (!definition) continue;
+      if (shouldSplitImage && !shouldSplitImage(definition.url)) continue;
+      standaloneImages.push({
+        start,
+        end,
+        href: definition.url,
+        alt: child.alt || null,
+        title: definition.title,
+      });
+    }
+  }
+
+  if (standaloneImages.length === 0) return null;
+
+  const rawDefinitions = definitions.size > 0 ? markdownReferenceDefinitions(source) : [];
+  const hasVisibleBlockInRange = (rangeStart: number, rangeEnd: number) =>
+    root.children.some((block) => {
+      if (block.type === "definition") return false;
+      const start = block.position?.start.offset;
+      const end = block.position?.end.offset;
+      return start !== undefined && end !== undefined && start < rangeEnd && end > rangeStart;
+    });
+
+  const parts: StandaloneMarkdownImagePart[] = [];
+  let cursor = 0;
+  const pushMarkdown = (rangeStart: number, rangeEnd: number) => {
+    const chunk = source.slice(rangeStart, rangeEnd).trim();
+    if (!chunk || !hasVisibleBlockInRange(rangeStart, rangeEnd)) return;
+    const withBom = bom && parts.length === 0 ? bom + chunk : chunk;
+    parts.push({
+      kind: "markdown",
+      markdown: withReferenceDefinitions(withBom, rawDefinitions),
+      sourceOffset: rangeStart,
+    });
+  };
+
+  for (const image of standaloneImages) {
+    pushMarkdown(cursor, image.start);
+    parts.push({
+      kind: "image",
+      href: image.href,
+      alt: image.alt,
+      title: image.title,
+      raw: source.slice(image.start, image.end),
+      sourceOffset: image.start,
+    });
+    cursor = image.end;
+  }
+  pushMarkdown(cursor, source.length);
+
+  return parts.length > 0 ? parts : null;
 }
 
 export function markdownForNativeParsing(markdown: string): string {

@@ -7,6 +7,7 @@ import {
   markdownWithHtml,
   markdownWithFileEmbeds,
   parseMarkdownDocument,
+  splitStandaloneMarkdownImages,
   type MarkdownNode,
 } from "./markdownDocument";
 import { markdownImageSources } from "./markdownImageSources";
@@ -192,6 +193,65 @@ describe("file embeds in native thread and file Markdown", () => {
     ).toBe(
       "**Dialog** (native)\n\n![a](./a.png)\n\n**Label**\n\n![b](./b.png)\n\nBuilt ![ci](./ci.svg) ok\n\nCI [![ci](./ci.svg)](https://ci)",
     );
+    expect(markdownForNativeParsing("聚光焦度）。![Fig. 1(a)](./fig1a.png)\nFig. 1(a) 图注")).toBe(
+      "聚光焦度）。\n\n![Fig. 1(a)](./fig1a.png)\n\nFig. 1(a) 图注",
+    );
+    expect(
+      markdownForNativeParsing("聚光焦度）。![Fig. 1(a)](./fig1a.png)\n> 对比 Zang_Zhu_2024"),
+    ).toBe("聚光焦度）。\n\n![Fig. 1(a)](./fig1a.png)\n> 对比 Zang_Zhu_2024");
+  });
+
+  it("splits standalone top-level images out of native markdown while preserving definitions and non-image embeds", () => {
+    const source = [
+      "前文 [参考][ref]。",
+      "",
+      "![Fig. 1(a) 示意图](./fig1a.png)",
+      "",
+      "![文档](./spec.pdf)",
+      "",
+      "![暗色][dark]",
+      "",
+      "> 对比说明",
+      "",
+      "[ref]: https://example.com",
+      '[dark]: ./dark.png "Dark preview"',
+    ].join("\n");
+    const defs = '[ref]: https://example.com\n[dark]: ./dark.png "Dark preview"';
+    const parts = splitStandaloneMarkdownImages(source, (href) => !href.endsWith(".pdf"));
+    expect(parts).toEqual([
+      {
+        kind: "markdown",
+        markdown: `${defs}\n\n前文 [参考][ref]。`,
+        sourceOffset: 0,
+      },
+      {
+        kind: "image",
+        href: "./fig1a.png",
+        alt: "Fig. 1(a) 示意图",
+        title: null,
+        raw: "![Fig. 1(a) 示意图](./fig1a.png)",
+        sourceOffset: expect.any(Number),
+      },
+      {
+        kind: "markdown",
+        markdown: `${defs}\n\n![文档](./spec.pdf)`,
+        sourceOffset: expect.any(Number),
+      },
+      {
+        kind: "image",
+        href: "./dark.png",
+        alt: "暗色",
+        title: "Dark preview",
+        raw: "![暗色][dark]",
+        sourceOffset: expect.any(Number),
+      },
+      {
+        kind: "markdown",
+        markdown: `${defs}\n\n> 对比说明\n\n${defs}`,
+        sourceOffset: expect.any(Number),
+      },
+    ]);
+    expect(splitStandaloneMarkdownImages("Inline ![ci](./ci.svg) badge")).toBeNull();
   });
 
   it("retains standalone audio players and image/video embeds in threads", () => {

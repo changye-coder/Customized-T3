@@ -6,6 +6,7 @@ import {
   markdownWithInlineFileLinks,
   markdownWithTableBreaks,
   markdownWithTextDirection,
+  splitStandaloneMarkdownImages,
 } from "../lib/markdownDocument";
 import { useGT } from "gt-react-native";
 import { isValidElement, useMemo, useState, type ReactElement, type ReactNode } from "react";
@@ -81,6 +82,13 @@ function enrichedStyle(
   };
   return {
     paragraph: body,
+    image: {
+      maxHeight: 360,
+      resizeMode: "contain",
+      borderRadius: 10,
+      marginTop: 4,
+      marginBottom: 12,
+    },
     math: {
       fontSize: style.fontSize,
       color: style.color,
@@ -424,6 +432,15 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
       ),
   };
   const resolveNativeImageSource = useRetryingImageSource(resolveImageSource);
+  // Avoid Android enriched-markdown's absolute overlay layer drifting over adjacent text when
+  // height measurements diverge; ReadAloud callers split images above ReadAloudMarkdownText.
+  const androidStandaloneParts = useMemo(
+    () =>
+      Platform.OS === "android" && renderImage && !props.onRenderedTextChange
+        ? splitStandaloneMarkdownImages(markdown)
+        : null,
+    [markdown, renderImage, props.onRenderedTextChange],
+  );
   const renderMarkdown = (openAndroidMenu?: () => void) => {
     const onLinkLongPress =
       Platform.OS === "android" && props.fileContextMenu
@@ -441,6 +458,127 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
           }
         : undefined;
 
+    const renderEnrichedChunk = (chunkMarkdown: string, key?: string) => (
+      <EnrichedMarkdownText
+        key={key}
+        markdown={chunkMarkdown}
+        markdownStyle={markdownStyle}
+        writingDirection={props.writingDirection}
+        onLinksChange={onLinksChange}
+        renderers={renderers}
+        resolveImageSource={resolveNativeImageSource}
+        onImagePress={
+          props.onImagePress || props.onLinkPress
+            ? ({ url }) => (props.onImagePress ?? props.onLinkPress)?.(url)
+            : undefined
+        }
+        linkRecognition={linkRecognition}
+        containerStyle={{ flexShrink: 1, minWidth: 0 }}
+        flavor="github"
+        selectable
+        contextMenuItems={
+          props.onCiteText || props.onReadFromSelection
+            ? [
+                ...(props.onCiteText
+                  ? [
+                      {
+                        text: gt({ context: "verb, quote selected text" })`Cite`,
+                        icon: "quote.bubble",
+                        onPress: ({ text }: { text: string }) => props.onCiteText?.(text),
+                      },
+                    ]
+                  : []),
+                ...(props.onReadFromSelection
+                  ? [
+                      {
+                        text: gt`Read from here`,
+                        icon: "speaker.wave.2",
+                        onPress: ({
+                          text,
+                          selection,
+                        }: {
+                          text: string;
+                          selection: { start: number };
+                        }) => props.onReadFromSelection?.({ text, start: selection.start }),
+                      },
+                    ]
+                  : []),
+              ]
+            : undefined
+        }
+        copyLinksAs={contextClipboardFragment ? "markdown" : undefined}
+        onCopyPress={notifyClipboardWriteStart}
+        onSelectionCopy={onSelectionCopy}
+        selectionMenuConfig={selectionMenuConfig}
+        selectionColor={props.textStyle.selectionColor}
+        selectionHandleColor={props.textStyle.selectionHandleColor}
+        md4cFlags={{
+          latexMath: mathEnabled,
+          hardSoftBreaks: props.preserveSoftBreaks ?? false,
+          admonitions: true,
+          preserveWindowsPaths: true,
+        }}
+        enableTaskListItemToggle={props.onTaskListItemPress !== undefined}
+        onTaskListItemPress={props.onTaskListItemPress}
+        enableCodeBlockWrapToggle
+        spoilerOverlay="solid"
+        onLinkPress={
+          props.onLinkPress || props.onImagePress ? ({ url }) => onLinkPress(url) : undefined
+        }
+        onLinkLongPress={onLinkLongPress}
+        linkContextMenuItems={linkContextMenuItems}
+        linkPillContent={linkPillContent}
+        accessibilityLabels={accessibilityLabels}
+        onTextPress={props.onTextPress}
+        highlights={props.highlights}
+        onRenderedTextChange={props.onRenderedTextChange}
+        onHighlightLayout={props.onHighlightLayout}
+      />
+    );
+
+    if (androidStandaloneParts && renderImage) {
+      const imageCounts = new Map<string, number>();
+      let markdownIndex = 0;
+      return (
+        <View
+          style={{
+            flexShrink: 1,
+            minWidth: 0,
+            marginTop: props.marginTop,
+            marginBottom: props.marginBottom,
+          }}
+        >
+          {androidStandaloneParts.map((part, partIndex) => {
+            if (part.kind === "image") {
+              const occurrence = imageCounts.get(part.href) ?? 0;
+              imageCounts.set(part.href, occurrence + 1);
+              const element = renderImage({
+                href: part.href,
+                alt: part.alt,
+                title: part.title,
+              });
+              if (isValidElement(element)) {
+                const previous = partIndex > 0 ? androidStandaloneParts[partIndex - 1] : undefined;
+                return (
+                  <View
+                    key={`image:${part.href}:${occurrence}`}
+                    style={{
+                      marginTop: partIndex === 0 || previous?.kind === "image" ? 0 : 8,
+                      marginBottom: partIndex === androidStandaloneParts.length - 1 ? 0 : 12,
+                    }}
+                  >
+                    {element}
+                  </View>
+                );
+              }
+              return renderEnrichedChunk(part.raw, `image-raw:${part.href}:${occurrence}`);
+            }
+            return renderEnrichedChunk(part.markdown, `md:${markdownIndex++}`);
+          })}
+        </View>
+      );
+    }
+
     return (
       <View
         style={{
@@ -450,80 +588,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
           marginBottom: props.marginBottom,
         }}
       >
-        <EnrichedMarkdownText
-          markdown={markdown}
-          markdownStyle={markdownStyle}
-          writingDirection={props.writingDirection}
-          onLinksChange={onLinksChange}
-          renderers={renderers}
-          resolveImageSource={resolveNativeImageSource}
-          onImagePress={
-            props.onImagePress || props.onLinkPress
-              ? ({ url }) => (props.onImagePress ?? props.onLinkPress)?.(url)
-              : undefined
-          }
-          linkRecognition={linkRecognition}
-          containerStyle={{ flexShrink: 1, minWidth: 0 }}
-          flavor="github"
-          selectable
-          contextMenuItems={
-            props.onCiteText || props.onReadFromSelection
-              ? [
-                  ...(props.onCiteText
-                    ? [
-                        {
-                          text: gt({ context: "verb, quote selected text" })`Cite`,
-                          icon: "quote.bubble",
-                          onPress: ({ text }: { text: string }) => props.onCiteText?.(text),
-                        },
-                      ]
-                    : []),
-                  ...(props.onReadFromSelection
-                    ? [
-                        {
-                          text: gt`Read from here`,
-                          icon: "speaker.wave.2",
-                          onPress: ({
-                            text,
-                            selection,
-                          }: {
-                            text: string;
-                            selection: { start: number };
-                          }) => props.onReadFromSelection?.({ text, start: selection.start }),
-                        },
-                      ]
-                    : []),
-                ]
-              : undefined
-          }
-          copyLinksAs={contextClipboardFragment ? "markdown" : undefined}
-          onCopyPress={notifyClipboardWriteStart}
-          onSelectionCopy={onSelectionCopy}
-          selectionMenuConfig={selectionMenuConfig}
-          selectionColor={props.textStyle.selectionColor}
-          selectionHandleColor={props.textStyle.selectionHandleColor}
-          md4cFlags={{
-            latexMath: mathEnabled,
-            hardSoftBreaks: props.preserveSoftBreaks ?? false,
-            admonitions: true,
-            preserveWindowsPaths: true,
-          }}
-          enableTaskListItemToggle={props.onTaskListItemPress !== undefined}
-          onTaskListItemPress={props.onTaskListItemPress}
-          enableCodeBlockWrapToggle
-          spoilerOverlay="solid"
-          onLinkPress={
-            props.onLinkPress || props.onImagePress ? ({ url }) => onLinkPress(url) : undefined
-          }
-          onLinkLongPress={onLinkLongPress}
-          linkContextMenuItems={linkContextMenuItems}
-          linkPillContent={linkPillContent}
-          accessibilityLabels={accessibilityLabels}
-          onTextPress={props.onTextPress}
-          highlights={props.highlights}
-          onRenderedTextChange={props.onRenderedTextChange}
-          onHighlightLayout={props.onHighlightLayout}
-        />
+        {renderEnrichedChunk(markdown)}
       </View>
     );
   };
