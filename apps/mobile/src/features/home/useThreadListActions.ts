@@ -2,10 +2,20 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
-import { showThreadUndoNotice } from "./thread-undo-notice";
+import { showThreadCleanupNotice, showThreadUndoNotice } from "./thread-undo-notice";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { retainedWorktreePaths, worktreeDeletionList } from "@t3tools/client-runtime/operations";
+import {
+  AuthOrchestrationOperateScope,
+  AuthSourceControlWriteScope,
+  CommandId,
+  OrchestrationV2DeleteThreadWithWorktreesResult,
+  OrchestrationV2DispatchCommandResult,
+  type WorktreeReclamationCandidate,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import * as Schema from "effect/Schema";
+import { randomUUID } from "expo-crypto";
 import * as Haptics from "expo-haptics";
 import { msg, part, plural } from "gt-react-native";
 import { useRef } from "react";
@@ -29,6 +39,8 @@ import {
   threadEnvironment,
 } from "../../state/threads";
 import { queuedThreadKeysAtom } from "../../state/use-thread-outbox";
+import { orchestrationEnvironment } from "../../state/orchestration";
+import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   beginPendingThreadOrder,
@@ -151,6 +163,9 @@ function useThreadActionExecutor(
   const archiveMutation = useAtomCommand(threadEnvironment.archive, { reportFailure: false });
   const unarchiveMutation = useAtomCommand(threadEnvironment.unarchive, { reportFailure: false });
   const deleteMutation = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
+  const deleteWithWorktrees = useAtomCommand(threadEnvironment.deleteWithWorktrees, {
+    reportFailure: false,
+  });
   const settleMutation = useAtomCommand(threadEnvironment.settle, { reportFailure: false });
   const unsettleMutation = useAtomCommand(threadEnvironment.unsettle, { reportFailure: false });
   const latestPendingActions = useRef(new Map<string, { readonly action: ThreadListAction }>());
@@ -161,6 +176,7 @@ function useThreadActionExecutor(
     onStarted?: () => void,
     restoreUnsettledAt?: string | null,
     onSucceeded?: (value: unknown) => void,
+    worktrees: ReadonlyArray<WorktreeReclamationCandidate> = [],
   ) => {
     const triage = action === "settle" || action === "unsettle";
     if (!checkThreadOperationPermission(thread, actionFailureTitle(action), triage)) return false;
@@ -200,29 +216,36 @@ function useThreadActionExecutor(
       const result = await withThreadDismissal(
         key,
         async () =>
-          action === "unsettle"
-            ? // reason "user" pins the thread active: auto-settle stays
-              // suppressed until real activity clears the pin server-side.
-              await unsettleMutation({
+          action === "delete" &&
+          worktrees.length > 0 &&
+          readEnvironmentScope(thread.environmentId, AuthSourceControlWriteScope)
+            ? await deleteWithWorktrees({
                 environmentId: thread.environmentId,
-                input: {
-                  threadId: thread.id,
-                  reason: "user",
-                  ...(restoreUnsettledAt === undefined ? {} : { restoreUnsettledAt }),
-                },
+                input: { threadId: thread.id, commandId: CommandId.make(randomUUID()), worktrees },
               })
-            : await (
-                action === "settle"
-                  ? settleMutation
-                  : action === "archive"
-                    ? archiveMutation
-                    : action === "unarchive"
-                      ? unarchiveMutation
-                      : deleteMutation
-              )({
-                environmentId: thread.environmentId,
-                input: { threadId: thread.id },
-              }),
+            : action === "unsettle"
+              ? // reason "user" pins the thread active: auto-settle stays
+                // suppressed until real activity clears the pin server-side.
+                await unsettleMutation({
+                  environmentId: thread.environmentId,
+                  input: {
+                    threadId: thread.id,
+                    reason: "user",
+                    ...(restoreUnsettledAt === undefined ? {} : { restoreUnsettledAt }),
+                  },
+                })
+              : await (
+                  action === "settle"
+                    ? settleMutation
+                    : action === "archive"
+                      ? archiveMutation
+                      : action === "unarchive"
+                        ? unarchiveMutation
+                        : deleteMutation
+                )({
+                  environmentId: thread.environmentId,
+                  input: { threadId: thread.id },
+                }),
         (result) => result._tag === "Success",
       );
       if (result._tag === "Failure") {
@@ -236,7 +259,22 @@ function useThreadActionExecutor(
       if (action === "archive" || action === "unarchive" || action === "delete") {
         refreshArchivedThreadsForEnvironment(thread.environmentId);
       }
-      if (action === "delete") clearComposerDraft(key);
+      if (action === "delete") {
+        const deletion = deletionOutcome(result.value);
+        clearComposerDraft(key);
+        for (const id of deletion.threadIds) {
+          if (id === thread.id) continue;
+          const removedKey = scopedThreadKey(thread.environmentId, id);
+          clearComposerDraft(removedKey);
+          for (const kind of ["settle", "snooze", "pin"]) ThreadUndo.invalidate(kind, removedKey);
+        }
+        if (
+          deletion.worktrees !== null &&
+          retainedWorktreePaths(deletion.worktrees, worktrees).length > 0
+        ) {
+          showThreadCleanupNotice(m(msg("Thread deleted. Some worktrees or branches were kept.")));
+        }
+      }
       onCompleted?.(action, thread);
       return true;
     })();
@@ -247,25 +285,70 @@ function useThreadActionExecutor(
   return executeAction;
 }
 
-// Hookless use* functions skip compilation, leaving their returned handlers unstable.
-function confirmThreadDeletion(
-  executeAction: (action: ThreadListAction, thread: EnvironmentThreadShell) => Promise<boolean>,
-  thread: EnvironmentThreadShell,
-) {
-  if (!checkThreadOperationPermission(thread, actionFailureTitle("delete"))) return;
-  const title = m(msg("Delete thread?"));
-  const message = m(
-    msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
-  );
-  Dialog.confirm({
-    title,
-    message,
-    confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
-    destructive: true,
-    onConfirm: () => {
-      void executeAction("delete", thread);
-    },
+const isWorktreeDeletion = Schema.is(OrchestrationV2DeleteThreadWithWorktreesResult);
+const isDispatchResult = Schema.is(OrchestrationV2DispatchCommandResult);
+
+function deletionOutcome(value: unknown) {
+  if (isWorktreeDeletion(value)) return { threadIds: value.threadIds, worktrees: value.worktrees };
+  if (isDispatchResult(value)) return { threadIds: value.deletedThreadIds ?? [], worktrees: null };
+  return { threadIds: [], worktrees: null };
+}
+
+function useConfirmThreadDeletion(executeAction: ReturnType<typeof useThreadActionExecutor>) {
+  const loadPreview = useAtomQueryRunner(orchestrationEnvironment.threadDeletionPreview, {
+    reportFailure: false,
+    refresh: true,
   });
+  return async (thread: EnvironmentThreadShell) => {
+    if (!checkThreadOperationPermission(thread, actionFailureTitle("delete"))) return;
+    const title = m(msg("Delete thread?"));
+    const message = m(
+      msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
+    );
+    const config = appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId);
+    const preview =
+      config?.threadWorktreeReclamation &&
+      readEnvironmentScope(thread.environmentId, AuthSourceControlWriteScope)
+        ? await loadPreview({
+            environmentId: thread.environmentId,
+            input: { threadId: thread.id },
+          })
+        : null;
+    const candidates = preview?._tag === "Success" ? preview.value.worktrees : [];
+    const automatic = candidates.filter((candidate) => candidate.automatic);
+    const remove = (worktrees: ReadonlyArray<WorktreeReclamationCandidate>) => {
+      void executeAction("delete", thread, undefined, undefined, undefined, worktrees);
+    };
+    Dialog.confirm({
+      title,
+      message:
+        automatic.length === 0
+          ? message
+          : [
+              message,
+              "",
+              m(msg("These worktrees and eligible temporary branches will also be removed:")),
+              worktreeDeletionList(automatic),
+            ].join("\n"),
+      confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
+      destructive: true,
+      onConfirm: () => {
+        if (automatic.length > 0 || candidates.length === 0) {
+          remove(automatic);
+          return;
+        }
+        Dialog.confirm({
+          title: m(msg("Also remove these worktrees and eligible temporary branches?")),
+          message: worktreeDeletionList(candidates),
+          confirmText: m(msg("Delete with worktrees")),
+          cancelText: m(msg("Delete threads only")),
+          destructive: true,
+          onConfirm: () => remove(candidates),
+          onCancel: () => remove([]),
+        });
+      },
+    });
+  };
 }
 
 export function useThreadListActions(): {
@@ -981,8 +1064,7 @@ export function useThreadListActions(): {
     return moved;
   };
 
-  const confirmDeleteThread = (thread: EnvironmentThreadShell) =>
-    confirmThreadDeletion(executeAction, thread);
+  const confirmDeleteThread = useConfirmThreadDeletion(executeAction);
 
   const settleThreads = async (inputThreads: ReadonlyArray<EnvironmentThreadShell>) => {
     const threads = deduplicateLiveThreads(inputThreads);
@@ -1790,8 +1872,7 @@ export function useArchivedThreadListActions(
   const unarchiveThread = (thread: EnvironmentThreadShell) => {
     void executeAction("unarchive", thread);
   };
-  const confirmDeleteThread = (thread: EnvironmentThreadShell) =>
-    confirmThreadDeletion(executeAction, thread);
+  const confirmDeleteThread = useConfirmThreadDeletion(executeAction);
 
   return { unarchiveThread, confirmDeleteThread };
 }

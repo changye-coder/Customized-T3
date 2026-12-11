@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   refreshLocalStatus: vi.fn(),
   refs: [] as VcsRef[],
   nextCursor: null as number | null,
+  subagentCount: undefined as number | undefined,
   loadNext: vi.fn(),
 }));
 const statusAtom = Atom.make<AsyncResult.AsyncResult<unknown, never>>(
@@ -55,6 +56,9 @@ vi.mock(import("../state/queries"), async (original) => ({
               hasPrimaryRemote: true,
               nextCursor: mocks.nextCursor,
               totalCount: refs.length + (mocks.nextCursor === null ? 0 : 1),
+              ...(mocks.subagentCount === undefined
+                ? {}
+                : { subagentWorktreeCount: mocks.subagentCount }),
             },
       refs,
       error: null,
@@ -77,11 +81,64 @@ function setup() {
   mocks.refreshLocalStatus.mockReset();
   mocks.refs = REFS;
   mocks.nextCursor = null;
+  mocks.subagentCount = undefined;
   mocks.loadNext.mockReset();
   appAtomRegistry.set(statusAtom, AsyncResult.initial(true));
 }
 
 describe("WorktreeBaseBranchPicker", () => {
+  it("folds subagent worktrees, lets the keyboard toggle them, and reopens on search", async () => {
+    setup();
+    const onValueChange = vi.fn();
+    const subagent: VcsRef = {
+      name: "worker/topic",
+      current: false,
+      isDefault: false,
+      worktreePath: "/worktrees/topic",
+      subagentWorktree: true,
+    };
+    mocks.refs = [...REFS, subagent];
+    mocks.subagentCount = 2;
+    mocks.nextCursor = 5;
+    const picker = (value = "main") => (
+      <WorktreeBaseBranchPicker
+        environmentId={EnvironmentId.make("primary")}
+        cwd="/repo"
+        value={value}
+        onValueChange={onValueChange}
+        startFromOrigin={false}
+        onStartFromOriginChange={() => {}}
+      />
+    );
+    await using screen = await render(picker());
+    const trigger = screen.getByRole("combobox");
+    const search = page.getByPlaceholder("Search refs...");
+    const disclosure = page.getByRole("button", { name: "Subagent worktrees (2)" });
+    const option = page.getByRole("option", { name: /worker\/\s*topic/ });
+    await userEvent.click(trigger);
+    await expect.element(disclosure).toHaveAttribute("aria-expanded", "false");
+    await expect.element(option).not.toBeInTheDocument();
+    await userEvent.tab();
+    await expect.element(disclosure).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(disclosure).toHaveAttribute("aria-expanded", "true");
+    await expect.element(option).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Load more" })).toBeEnabled();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(trigger);
+    await expect.element(disclosure).toHaveAttribute("aria-expanded", "false");
+    await userEvent.type(search, "worker");
+    await expect.element(disclosure).toHaveAttribute("aria-expanded", "true");
+    await expect.element(option).toHaveAttribute("data-highlighted");
+    await userEvent.keyboard("{Enter}");
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith(subagent.name);
+
+    await screen.rerender(picker(subagent.name));
+    await userEvent.click(trigger);
+    await expect.element(disclosure).toHaveAttribute("aria-expanded", "true");
+    expect(option.all()).toHaveLength(1);
+  });
+
   it.each([
     { keys: "{Enter}", selected: "main" },
     { keys: "{ArrowDown}{Enter}", selected: "origin/main" },

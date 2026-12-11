@@ -75,6 +75,7 @@ import {
   parseGoalCommand,
   orchestrationV2RunWorkStartedAt,
   ProviderInstanceId,
+  type ProviderApprovalPushHooks,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ProviderInteractionMode,
   isRuntimeModeAbove,
@@ -93,6 +94,7 @@ import {
   TrimmedNonEmptyString,
   managedRuntimeModeCeilingMessage,
 } from "@t3tools/contracts";
+import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
@@ -245,6 +247,7 @@ import { newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
+import type { ProjectionStoreV2Error } from "./ProjectionStore.ts";
 
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
@@ -465,6 +468,12 @@ export interface OrchestratorV2DispatchResult {
 }
 
 export interface OrchestratorV2Shape {
+  readonly liveDeletionCascadeIds: (
+    threadId: ThreadId,
+  ) => Effect.Effect<ReadonlyArray<ThreadId>, OrchestratorProjectionError>;
+  readonly delegatedWorkspaceBusy: (
+    threadId: ThreadId,
+  ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
   readonly recoverDelegatedTasks: Effect.Effect<void>;
   readonly recoverDelegatedTask: (
@@ -631,6 +640,12 @@ export interface OrchestratorV2Shape {
   readonly getThreadEventSequence: (
     threadId: ThreadId,
   ) => Effect.Effect<number, OrchestratorV2Error>;
+  readonly requestMcpApproval: (input: {
+    readonly threadId: ThreadId;
+    readonly providerInstanceId: ProviderInstanceId;
+    readonly message: string;
+    readonly pushHooks?: ProviderApprovalPushHooks;
+  }) => Effect.Effect<"accepted" | "declined">;
   readonly streamStoredEvents: Stream.Stream<OrchestrationV2StoredEvent, OrchestratorV2Error>;
   /** Events arrive projected for the wire and shared by every subscriber; never mutate them. */
   readonly streamStoredEventsFrom: (input?: {
@@ -799,6 +814,8 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
       return command.parentThreadId;
     case "secret_request.record":
     case "user_input_request.record":
+    case "mcp-approval.request":
+    case "mcp-approval.cancel":
     case "link_request.record":
     case "feedback_request.record":
     case "handoff_request.record":
@@ -12460,6 +12477,108 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const dispatchMcpApprovalRequest = Effect.fn("Orchestrator.dispatchMcpApprovalRequest")(
+    function* (
+      command: Extract<OrchestrationV2InternalCommand, { readonly type: "mcp-approval.request" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const { threadId, requestId, providerInstanceId } = command;
+      const projection = yield* projectionStore
+        .getThreadRecords(threadId, ["runs"], { runStatuses: ["preparing", "starting", "running"] })
+        .pipe(mapDispatchError(command));
+      const run = projection.runs.findLast(isLiveRun);
+      if (
+        projection.thread.archivedAt !== null ||
+        projection.thread.deletedAt !== null ||
+        run?.rootNodeId == null ||
+        run.providerInstanceId !== providerInstanceId ||
+        (yield* stopReachedRun(command, threadId, run.id))
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "MCP approval requires an active run on the calling provider instance.",
+        });
+      }
+      const records = yield* projectionStore
+        .getRunProviderRecords(threadId, run.id, run.rootNodeId)
+        .pipe(mapDispatchError(command));
+      const root = records.nodes[0];
+      const providerTurnId = providerTurnForRun(records, run)?.id ?? root?.providerTurnId ?? null;
+      const nodeId = idAllocator.derive.approvalNode({ requestId });
+      const now = yield* DateTime.now;
+      const requestKind = "mcp-elicitation" as const;
+      const emitEvent = emit(events, command);
+      const base = { threadId, runId: run.id, nodeId, providerInstanceId, occurredAt: now };
+      yield* emitEvent({
+        ...base,
+        type: "node.updated",
+        payload: {
+          id: nodeId,
+          threadId,
+          runId: run.id,
+          parentNodeId: run.rootNodeId,
+          rootNodeId: run.rootNodeId,
+          kind: "approval_request",
+          status: "waiting",
+          countsForRun: false,
+          providerThreadId: run.providerThreadId,
+          providerTurnId,
+          nativeItemRef: null,
+          runtimeRequestId: requestId,
+          checkpointScopeId: null,
+          startedAt: now,
+          completedAt: null,
+        },
+      });
+      yield* emitEvent({
+        ...base,
+        type: "runtime-request.updated",
+        payload: {
+          id: requestId,
+          nodeId,
+          providerTurnId,
+          nativeRequestRef: null,
+          kind: requestKind,
+          status: "pending",
+          responseCapability: { type: "mcp" },
+          createdAt: now,
+          resolvedAt: null,
+        },
+      });
+      yield* emitEvent({
+        ...base,
+        type: "turn-item.updated",
+        payload: {
+          id: idAllocator.derive.approvalTurnItem({ requestId }),
+          threadId,
+          runId: run.id,
+          nodeId,
+          providerThreadId: run.providerThreadId,
+          providerTurnId,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: yield* nextTurnItemOrdinal(projection),
+          status: "waiting",
+          title: null,
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+          type: "approval_request",
+          requestId,
+          requestKind,
+          prompt: command.message,
+          options: [
+            { decision: "cancel", label: "Cancel" },
+            { decision: "decline", label: "Decline" },
+            { decision: "accept", label: "Approve" },
+          ],
+          ...(command.pushHooks === undefined ? {} : { pushHooks: command.pushHooks }),
+        },
+      });
+    },
+  );
+
   /** Records or updates the card for a feedback report the user asked the agent to send. */
   const dispatchFeedbackRequestRecord = Effect.fn("orchestrationV2.dispatch.feedbackRequestRecord")(
     function* (
@@ -12922,6 +13041,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: runtimeRequest.responseCapability.reason,
         });
       }
+      const isMcpApproval = runtimeRequest.responseCapability.type === "mcp";
+      if (
+        isMcpApproval &&
+        command.decision !== "accept" &&
+        command.decision !== "decline" &&
+        command.decision !== "cancel"
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "An MCP approval requires an explicit decision for this request.",
+        });
+      }
       if (
         command.feedback !== undefined &&
         (runtimeRequest.responseCapability.type !== "live" ||
@@ -12940,23 +13072,44 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runtimeRequest.responseCapability.type === "live"
           ? runtimeRequest.responseCapability.providerSessionId
           : null;
-      if (providerSessionId !== null && (yield* DispatchModeLimit) !== undefined) {
+      const checkMcpRun = isMcpApproval && command.decision === "accept";
+      const checkMode =
+        (checkMcpRun || providerSessionId !== null) && (yield* DispatchModeLimit) !== undefined;
+      if (checkMcpRun || checkMode) {
         // The answer goes into the turn that asked, which keeps the modes it started with.
+        const runId = context.node?.runId;
         const live = yield* projectionStore
-          .getThreadRecords(command.threadId, ["runs", "attempts"])
+          .getThreadRecords(command.threadId, ["runs", "attempts"], {
+            runIds: runId == null ? [] : [runId],
+          })
           .pipe(
             Effect.mapError(
               (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
             ),
           );
-        yield* refuseAboveDispatchModeLimit(
-          command,
-          command.threadId,
-          turnStartedModes(
-            live.attempts,
-            live.runs.find((run) => run.id === context.node?.runId),
-          ),
-        );
+        const run = live.runs.find((candidate) => candidate.id === runId);
+        if (
+          checkMcpRun &&
+          (live.thread.archivedAt !== null ||
+            live.thread.deletedAt !== null ||
+            run === undefined ||
+            !isLiveRun(run) ||
+            run.rootNodeId !== context.node?.rootNodeId ||
+            (yield* stopReachedRun(command, command.threadId, run.id)))
+        ) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "The run that requested MCP approval is no longer active.",
+          });
+        }
+        if (checkMode) {
+          yield* refuseAboveDispatchModeLimit(
+            command,
+            command.threadId,
+            turnStartedModes(live.attempts, run),
+          );
+        }
       }
       const providerSession = context.session;
       if (providerSessionId !== null && providerSession === undefined) {
@@ -13081,7 +13234,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const now = yield* DateTime.now;
       const resolvedRequest = {
         ...runtimeRequest,
-        status: "resolved" as const,
+        status:
+          isMcpApproval && command.decision === "cancel"
+            ? ("cancelled" as const)
+            : ("resolved" as const),
         resolvedAt: now,
         ...(command.decision === undefined ? {} : { decision: command.decision }),
         ...(command.feedback === undefined ? {} : { feedback: command.feedback }),
@@ -18345,6 +18501,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "user_input_request.record":
         yield* dispatchUserInputRequestRecord(command, events);
         break;
+      case "mcp-approval.request":
+        yield* dispatchMcpApprovalRequest(command, events);
+        break;
+      case "mcp-approval.cancel": {
+        const request = yield* projectionStore
+          .getRuntimeRequest(command.threadId, command.requestId)
+          .pipe(mapDispatchError(command));
+        if (request?.status === "pending" && request.responseCapability.type === "mcp") {
+          yield* dispatchRuntimeRequestRespond(
+            { ...command, type: "runtime-request.respond", decision: "cancel" },
+            events,
+            effects,
+          );
+        }
+        break;
+      }
       case "feedback_request.record":
         yield* dispatchFeedbackRequestRecord(command, events);
         break;
@@ -18494,6 +18666,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           (command.type === "run.interrupt" && command.allowAlreadySettled === true) ||
           command.type === "subagent.stop" ||
           command.type === "user_input_request.record" ||
+          command.type === "mcp-approval.cancel" ||
           // Closing a share again, or after it ended, is not an error.
           command.type === "thread.guest-share.close" ||
           command.type === "queued-run.reorder" ||
@@ -19485,7 +19658,107 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       Stream.mapError((cause) => new OrchestratorDomainEventStreamError({ cause })),
     );
 
+  const requestMcpApproval: OrchestratorV2Shape["requestMcpApproval"] = Effect.fn(
+    "Orchestrator.requestMcpApproval",
+  )(function* (input) {
+    const { threadId } = input;
+    const requestId = RuntimeRequestId.make(`mcp-approval:${yield* randomUuidV4}`);
+    const record = dispatchWithReceipt({
+      ...input,
+      type: "mcp-approval.request",
+      commandId: CommandId.make(`${requestId}:request`),
+      requestId,
+    });
+    const close = Effect.gen(function* () {
+      const request = yield* projectionStore.getRuntimeRequest(threadId, requestId);
+      if (request?.status !== "pending") return;
+      yield* dispatchWithReceipt({
+        type: "mcp-approval.cancel",
+        commandId: CommandId.make(`${requestId}:cancel`),
+        threadId,
+        requestId,
+      });
+    }).pipe(Effect.catch((cause) => Effect.logWarning("Could not close MCP approval", { cause })));
+
+    return yield* Effect.acquireUseRelease(
+      record,
+      ({ sequence, storedEvents }) => {
+        const node = storedEvents.find(({ event }) => event.type === "node.updated")?.event;
+        if (node?.type !== "node.updated") return Effect.succeed("declined" as const);
+        const runId = node.payload.runId;
+        const rootNodeId = node.payload.rootNodeId;
+        return eventSink.stream({ threadId, afterSequence: sequence }).pipe(
+          Stream.filterMap(({ event }) => {
+            if (
+              event.type === "runtime-request.updated" &&
+              event.payload.id === requestId &&
+              event.payload.status !== "pending"
+            ) {
+              return Result.succeed(
+                event.payload.status === "resolved" && event.payload.decision === "accept"
+                  ? ("accepted" as const)
+                  : ("declined" as const),
+              );
+            }
+            if (
+              event.type === "thread.archived" ||
+              event.type === "thread.deleted" ||
+              (event.type === "run.updated" &&
+                event.payload.id === runId &&
+                (!isLiveRun(event.payload) || event.payload.rootNodeId !== rootNodeId)) ||
+              (event.type === "turn-item.updated" &&
+                event.payload.runId === runId &&
+                event.payload.type === "run_interrupt_request")
+            ) {
+              return Result.succeed("declined" as const);
+            }
+            return Result.failVoid;
+          }),
+          Stream.runHead,
+          Effect.map(Option.getOrElse(() => "declined" as const)),
+        );
+      },
+      () => close,
+    ).pipe(
+      Effect.catch((cause) =>
+        Effect.logDebug("MCP approval ended without a decision", {
+          threadId,
+          requestId,
+          cause,
+        }).pipe(Effect.as("declined" as const)),
+      ),
+    );
+  });
+
   return OrchestratorV2.of({
+    liveDeletionCascadeIds,
+    delegatedWorkspaceBusy: Effect.fn("Orchestrator.delegatedWorkspaceBusy")(function* (threadId) {
+      const records = yield* projectionStore.getThreadRecords(threadId, [
+        "runs",
+        "providerSessions",
+        "providerThreads",
+        "subagents",
+      ]);
+      if (
+        records.runs.some((run) => isActiveRun(run) || run.status === "queued") ||
+        hasRunningDelegatedTasks(records.subagents) ||
+        (yield* effectOutbox
+          .hasUnsettledCheckpointCapture(threadId)
+          .pipe(Effect.orElseSucceed(() => true))) ||
+        records.providerThreads.some((thread) => (thread.pendingBackgroundTasks?.length ?? 0) > 0)
+      )
+        return true;
+      for (const session of records.providerSessions) {
+        if (yield* sessionHasBackgroundWork(session, records.providerThreads)) return true;
+        if (
+          !session.capabilities.sessions.supportsMultipleProviderThreadsPerSession &&
+          (yield* providerSessions.isLive(session.id))
+        )
+          return true;
+      }
+      return false;
+    }),
+    requestMcpApproval,
     resumeQueuedRuns,
     recoverDelegatedTasks,
     recoverDelegatedTask,

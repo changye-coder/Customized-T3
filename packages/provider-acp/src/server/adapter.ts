@@ -9607,26 +9607,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 return { action: "decline" } as const;
               }
               const nativeForm = flavor.extractElicitationForm?.(params);
-              const parsedForm =
+              const form =
                 nativeForm === undefined
                   ? parseElicitationForm(params.requestedSchema, params.message, {
                       allowOther: unknownRecord(params._meta)?.["cognition.ai/allowOther"] === true,
                     })
-                  : undefined;
-              const form: ElicitationQuestionForm | undefined =
-                nativeForm !== undefined
-                  ? withOptionalChoices(nativeForm, params.requestedSchema)
-                  : parsedForm === undefined
-                    ? undefined
-                    : {
-                        questions: parsedForm.questions,
-                        respond: (answers) => {
-                          const content = parsedForm.content(answers);
-                          return content === undefined
-                            ? { action: "cancel" }
-                            : { action: "accept", content };
-                        },
-                      };
+                  : withOptionalChoices(nativeForm, params.requestedSchema);
               if (form === undefined) return { action: "decline" } as const;
 
               const userInput = yield* requestUserInputWithAdmission(

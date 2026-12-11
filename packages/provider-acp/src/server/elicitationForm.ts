@@ -28,18 +28,6 @@ export interface ElicitationQuestionForm {
   ) => EffectAcpSchema.CreateElicitationResponse;
 }
 
-export interface ElicitationForm {
-  readonly questions: ReadonlyArray<OrchestrationV2UserInputQuestion>;
-  /**
-   * Types answers as the schema declares them. Unknown keys and options are
-   * dropped, as is an answer that does not fit its field. Returns undefined
-   * when a required field is left without a valid answer.
-   */
-  readonly content: (
-    answers: ProviderUserInputAnswers,
-  ) => Record<string, EffectAcpSchema.ElicitationContentValue> | undefined;
-}
-
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
@@ -252,16 +240,40 @@ export function parseElicitationForm(
   requestedSchema: unknown,
   message: string,
   { allowOther = false }: { readonly allowOther?: boolean } = {},
-): ElicitationForm | undefined {
+): ElicitationQuestionForm | undefined {
   const schema = unknownRecord(requestedSchema);
+  const properties = unknownRecord(schema?.properties);
+  if (schema?.type !== "object" || properties === undefined) return undefined;
   const required = requiredIds(schema);
+  const entries = Object.entries(properties);
+  if (entries.length === 0 && required.size === 0) {
+    return {
+      questions: [
+        {
+          id: "confirmation",
+          header: "Confirmation",
+          question: text(message) ?? "Do you want to continue?",
+          options: [
+            { label: "Confirm", description: "Confirm", value: "confirm" },
+            { label: "Cancel", description: "Cancel", value: "cancel" },
+          ],
+          allowCustomAnswer: false,
+        },
+      ],
+      respond: (answers) =>
+        answers.confirmation === "confirm"
+          ? { action: "accept", content: {} }
+          : { action: "decline" },
+    };
+  }
+  if (entries.length === 0) return undefined;
   const fields = new Map<string, Field>();
   const parsedFields: Array<{
     readonly id: string;
     readonly property: Readonly<Record<string, unknown>>;
     readonly options: Option[];
   }> = [];
-  for (const [id, value] of Object.entries(unknownRecord(schema?.properties) ?? {})) {
+  for (const [id, value] of entries) {
     const property = unknownRecord(value);
     const parsed = property === undefined ? undefined : parseField(property);
     // Question ids must survive the contract's trim to round-trip answers.
@@ -312,7 +324,7 @@ export function parseElicitationForm(
   }
   return {
     questions,
-    content: (answers) => {
+    respond: (answers) => {
       const entries: Array<[string, EffectAcpSchema.ElicitationContentValue]> = [];
       for (const [id, field] of fields) {
         if (folded.has(id)) continue;
@@ -331,11 +343,11 @@ export function parseElicitationForm(
           answer.trim() !== ""
         ) {
           entries.push([id, answer]);
-        } else if (required.has(id)) return undefined;
+        } else if (required.has(id)) return { action: "cancel" };
       }
       // Own properties for every field, `__proto__` included; assigning to
       // `{}` would hit its inherited setter instead.
-      return Object.fromEntries(entries);
+      return { action: "accept", content: Object.fromEntries(entries) };
     },
   };
 }

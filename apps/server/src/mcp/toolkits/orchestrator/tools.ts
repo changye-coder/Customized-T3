@@ -27,6 +27,8 @@ import {
   OrchestratorMcpScheduleTaskResult,
   OrchestratorMcpTaskCancelInput,
   OrchestratorMcpTaskCancelResult,
+  OrchestratorMcpTaskCleanupInput,
+  OrchestratorMcpTaskCleanupResult,
   OrchestratorMcpTaskStatusInput,
   OrchestrationV2ForceStopThreadResult,
   OrchestratorMcpThreadForceStopInput,
@@ -119,6 +121,20 @@ const TaskStatusTool = Tool.make("task_status", {
   .annotate(Tool.Title, "Get delegated task status")
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const TaskCleanupTool = Tool.make("task_cleanup", {
+  description:
+    "Clean up a finished delegated subagent's worktree and temporary branch after integrating its changes.",
+  parameters: OrchestratorMcpTaskCleanupInput,
+  success: OrchestratorMcpTaskCleanupResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Clean up a delegated task worktree")
+  .annotate(Tool.Destructive, true)
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
@@ -419,6 +435,7 @@ export const OrchestratorToolkit = Toolkit.make(
   DelegateTaskTool,
   TaskStatusTool,
   TaskCancelTool,
+  TaskCleanupTool,
   WorkflowStopTool,
   BackgroundWaitTool,
   ScheduleTaskTool,

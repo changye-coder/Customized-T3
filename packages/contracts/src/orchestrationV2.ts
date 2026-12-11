@@ -1545,6 +1545,7 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
       supportsFeedback: Schema.optional(Schema.Boolean),
     }),
     Schema.Struct({ type: Schema.Literal("message") }),
+    Schema.Struct({ type: Schema.Literal("mcp") }),
     Schema.Struct({ type: Schema.Literal("not_resumable"), reason: Schema.String }),
   ]),
   createdAt: Schema.DateTimeUtc,
@@ -4512,6 +4513,21 @@ const OrchestrationV2InternalCommand = Schema.Union([
     turnItemId: TurnItemId,
     questions: Schema.Array(OrchestrationV2UserInputQuestion),
   }),
+  Schema.Struct({
+    type: Schema.Literal("mcp-approval.request"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    providerInstanceId: ProviderInstanceId,
+    requestId: RuntimeRequestId,
+    message: Schema.String,
+    pushHooks: Schema.optional(ProviderApprovalPushHooks),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("mcp-approval.cancel"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    requestId: RuntimeRequestId,
+  }),
   /** Internal so no client can mark a report sent without it being stored and sent. */
   Schema.Struct({
     type: Schema.Literal("feedback_request.record"),
@@ -4581,8 +4597,62 @@ export type OrchestrationV2InternalCommand = typeof OrchestrationV2InternalComma
 
 export type OrchestrationV2ServerCommand = OrchestrationV2Command | OrchestrationV2InternalCommand;
 
+export const WorktreeReclamationCandidate = Schema.Struct({
+  path: TrimmedNonEmptyString,
+  automatic: Schema.Boolean,
+  checkouts: Schema.Array(
+    Schema.Struct({
+      path: TrimmedNonEmptyString,
+      repository: TrimmedNonEmptyString,
+      branch: Schema.NullOr(GitRefName),
+      head: TrimmedNonEmptyString,
+      temporaryBranch: Schema.Boolean,
+    }),
+  ),
+});
+export type WorktreeReclamationCandidate = typeof WorktreeReclamationCandidate.Type;
+
+export const WorktreeReclamationOutcome = Schema.Struct({
+  path: TrimmedNonEmptyString,
+  status: Schema.Literals(["removed", "already_removed", "retained", "skipped"]),
+  reason: Schema.optionalKey(Schema.String),
+  branches: Schema.Array(
+    Schema.Struct({
+      repository: TrimmedNonEmptyString,
+      branch: GitRefName,
+      status: Schema.Literals(["removed", "already_removed", "retained", "skipped"]),
+      reason: Schema.optionalKey(Schema.String),
+    }),
+  ),
+});
+export type WorktreeReclamationOutcome = typeof WorktreeReclamationOutcome.Type;
+
+export const OrchestrationV2PreviewThreadDeletionInput = Schema.Struct({ threadId: ThreadId });
+export const OrchestrationV2PreviewThreadDeletionResult = Schema.Struct({
+  threadIds: Schema.Array(ThreadId),
+  worktrees: Schema.Array(WorktreeReclamationCandidate),
+});
+export type OrchestrationV2PreviewThreadDeletionResult =
+  typeof OrchestrationV2PreviewThreadDeletionResult.Type;
+export const OrchestrationV2DeleteThreadWithWorktreesInput = Schema.Struct({
+  threadId: ThreadId,
+  commandId: CommandId,
+  worktrees: Schema.Array(WorktreeReclamationCandidate),
+});
+export type OrchestrationV2DeleteThreadWithWorktreesInput =
+  typeof OrchestrationV2DeleteThreadWithWorktreesInput.Type;
+export const OrchestrationV2DeleteThreadWithWorktreesResult = Schema.Struct({
+  sequence: NonNegativeInt,
+  threadIds: Schema.Array(ThreadId),
+  worktrees: Schema.Array(WorktreeReclamationOutcome),
+});
+export type OrchestrationV2DeleteThreadWithWorktreesResult =
+  typeof OrchestrationV2DeleteThreadWithWorktreesResult.Type;
+
 export const ORCHESTRATION_V2_WS_METHODS = {
   dispatchCommand: "orchestration.dispatchCommand",
+  previewThreadDeletion: "orchestration.previewThreadDeletion",
+  deleteThreadWithWorktrees: "orchestration.deleteThreadWithWorktrees",
   getTurnDiff: "orchestration.getTurnDiff",
   getFullThreadDiff: "orchestration.getFullThreadDiff",
   searchThreads: "orchestration.searchThreads",
@@ -4704,6 +4774,7 @@ export const OrchestrationV2ThreadLaunchResult = Schema.Struct({
 export type OrchestrationV2ThreadLaunchResult = typeof OrchestrationV2ThreadLaunchResult.Type;
 
 export const OrchestrationV2DispatchCommandResult = Schema.Struct({
+  deletedThreadIds: Schema.optionalKey(Schema.Array(ThreadId)),
   sequence: NonNegativeInt,
 });
 export type OrchestrationV2DispatchCommandResult = typeof OrchestrationV2DispatchCommandResult.Type;
@@ -5393,6 +5464,14 @@ export const OrchestrationV2RpcSchemas = {
   searchThread: {
     input: OrchestrationV2SearchThreadInput,
     output: OrchestrationV2SearchThreadResult,
+  },
+  previewThreadDeletion: {
+    input: OrchestrationV2PreviewThreadDeletionInput,
+    output: OrchestrationV2PreviewThreadDeletionResult,
+  },
+  deleteThreadWithWorktrees: {
+    input: OrchestrationV2DeleteThreadWithWorktreesInput,
+    output: OrchestrationV2DeleteThreadWithWorktreesResult,
   },
   dispatchCommand: {
     input: OrchestrationV2Command,

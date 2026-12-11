@@ -91,6 +91,7 @@ export const VcsRef = Schema.Struct({
   current: Schema.Boolean,
   isDefault: Schema.Boolean,
   worktreePath: NonBlankString.pipe(Schema.NullOr),
+  subagentWorktree: Schema.optional(Schema.Literal(true)),
 });
 export type VcsRef = typeof VcsRef.Type;
 
@@ -152,6 +153,7 @@ export const VcsListRefsInput = Schema.Struct({
   cwd: NonBlankString,
   query: Schema.optional(GitRefName.check(Schema.isMaxLength(4_096))),
   cursor: Schema.optional(NonNegativeInt),
+  groupSubagentWorktrees: Schema.optional(Schema.Boolean),
   includeMatchingRemoteRefs: Schema.optional(Schema.Boolean),
   refKind: Schema.optional(Schema.Literals(["all", "local", "remote"])),
   refresh: Schema.optional(Schema.Boolean),
@@ -320,6 +322,7 @@ export const VcsListRefsResult = Schema.Struct({
   hasPrimaryRemote: Schema.Boolean,
   nextCursor: NonNegativeInt.pipe(Schema.NullOr),
   totalCount: NonNegativeInt,
+  subagentWorktreeCount: Schema.optional(NonNegativeInt),
 });
 export type VcsListRefsResult = typeof VcsListRefsResult.Type;
 

@@ -79,6 +79,7 @@ const commitVcsRefsRefresh = Effect.fn("CachedVcsRefsState.commitRefresh")(funct
     readonly refs: VcsListRefsResult;
     readonly expectedRevision: number;
     readonly persist: boolean;
+    readonly groupSubagentWorktrees?: boolean | undefined;
   },
 ) {
   return yield* withVcsRefsPersistenceLock(
@@ -106,17 +107,19 @@ const commitVcsRefsRefresh = Effect.fn("CachedVcsRefsState.commitRefresh")(funct
             ),
           );
         }
-        yield* cache.saveVcsRefs(input.environmentId, input.cwd, input.refs).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Could not persist cached Git refs.").pipe(
-              Effect.annotateLogs({
-                environmentId: input.environmentId,
-                cwd: input.cwd,
-                ...safeErrorLogAttributes(error),
-              }),
+        yield* cache
+          .saveVcsRefs(input.environmentId, input.cwd, input.refs, input.groupSubagentWorktrees)
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Could not persist cached Git refs.").pipe(
+                Effect.annotateLogs({
+                  environmentId: input.environmentId,
+                  cwd: input.cwd,
+                  ...safeErrorLogAttributes(error),
+                }),
+              ),
             ),
-          ),
-        );
+          );
         if (persistedCacheReadable !== state.persistedCacheReadable) {
           registry.update(stateAtom, (current) =>
             current.revision === input.expectedRevision
@@ -147,7 +150,11 @@ export const makeCachedVcsRefsChanges = Effect.fn("CachedVcsRefsState.makeChange
   const useCache = canUseVcsRefsCache(input);
   const cached =
     useCache && persistedCacheReadable
-      ? yield* cache.loadVcsRefs(environmentId, input.cwd).pipe(
+      ? yield* cache.loadVcsRefs(environmentId, input.cwd, input.groupSubagentWorktrees).pipe(
+          Effect.filterOrElse(
+            (refs) => !input.groupSubagentWorktrees || Option.isSome(refs),
+            () => cache.loadVcsRefs(environmentId, input.cwd),
+          ),
           Effect.catch((error) =>
             Effect.logWarning("Could not load cached Git refs.").pipe(
               Effect.annotateLogs({
@@ -172,17 +179,19 @@ export const makeCachedVcsRefsChanges = Effect.fn("CachedVcsRefsState.makeChange
       WS_METHODS.vcsListRefs,
       bypassServerSnapshot ? { ...input, refresh: true } : input,
     ).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
-    const persist = cache.saveVcsRefs(environmentId, input.cwd, refs).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("Could not persist cached Git refs.").pipe(
-          Effect.annotateLogs({
-            environmentId,
-            cwd: input.cwd,
-            ...safeErrorLogAttributes(error),
-          }),
+    const persist = cache
+      .saveVcsRefs(environmentId, input.cwd, refs, input.groupSubagentWorktrees)
+      .pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Could not persist cached Git refs.").pipe(
+            Effect.annotateLogs({
+              environmentId,
+              cwd: input.cwd,
+              ...safeErrorLogAttributes(error),
+            }),
+          ),
         ),
-      ),
-    );
+      );
     if (expectedRevision === undefined || registry === undefined) {
       if (useCache) yield* persist;
       return Option.some(refs);
@@ -193,6 +202,7 @@ export const makeCachedVcsRefsChanges = Effect.fn("CachedVcsRefsState.makeChange
       refs,
       expectedRevision,
       persist: useCache,
+      groupSubagentWorktrees: input.groupSubagentWorktrees,
     });
     if (committed && bypassServerSnapshot) registry.set(revisionAtom, expectedRevision);
     return committed ? Option.some(refs) : Option.none<VcsListRefsResult>();

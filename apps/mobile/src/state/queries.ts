@@ -11,7 +11,11 @@ import { foldPullRequestCompletionSearch } from "@t3tools/shared/pullRequestComp
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
 import { environmentSession } from "./session";
 import { useEnvironmentPresentation } from "./presentation";
-import { mergeBranchRefPages, type VcsRefTarget } from "@t3tools/client-runtime/state/vcs";
+import {
+  createBranchRefAtomFamily,
+  mergeBranchRefPages,
+  type VcsRefTarget,
+} from "@t3tools/client-runtime/state/vcs";
 import type {
   EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
@@ -351,15 +355,29 @@ export function useBranches(input: {
   );
 }
 
+const branchRefAtom = createBranchRefAtomFamily((target) => vcsEnvironment.listRefs(target));
+
+export function useBranchRef(
+  environmentId: EnvironmentId | null,
+  cwd: string | null,
+  refName: string | null,
+) {
+  return useAtomValue(
+    branchRefAtom(
+      environmentId && cwd && refName ? JSON.stringify([environmentId, cwd, refName]) : null,
+    ),
+  );
+}
+
 export function usePaginatedBranches(
-  target: VcsRefTarget & { readonly refKind?: VcsListRefsInput["refKind"] },
+  target: VcsRefTarget & Pick<VcsListRefsInput, "refKind" | "groupSubagentWorktrees">,
 ) {
   const resolve = useMessages();
   const query = trimAsciiWhitespace(target.query ?? "");
-  const { refKind } = target;
+  const { refKind, groupSubagentWorktrees = false } = target;
   const targetKey =
     target.environmentId !== null && target.cwd !== null
-      ? JSON.stringify([target.environmentId, target.cwd, query, refKind])
+      ? JSON.stringify([target.environmentId, target.cwd, query, refKind, groupSubagentWorktrees])
       : null;
   const [pagination, setPagination] = useState<{
     readonly targetKey: string | null;
@@ -380,12 +398,13 @@ export function usePaginatedBranches(
                 ...(query.length > 0 ? { query } : {}),
                 ...(cursor === undefined ? {} : { cursor }),
                 ...(refKind === undefined ? {} : { refKind }),
+                ...(groupSubagentWorktrees ? { groupSubagentWorktrees: true } : {}),
                 limit: VCS_REF_LIST_LIMIT,
               },
             }),
           )
         : [],
-    [target.environmentId, target.cwd, query, refKind, cursors],
+    [target.environmentId, target.cwd, query, refKind, groupSubagentWorktrees, cursors],
   );
   const pagesAtom = useMemo(
     () =>
@@ -410,11 +429,17 @@ export function usePaginatedBranches(
           hasPrimaryRemote: first.hasPrimaryRemote,
           nextCursor: last.nextCursor,
           totalCount: Math.max(...values.map((value) => value.totalCount)),
+          ...(first.subagentWorktreeCount === undefined
+            ? {}
+            : { subagentWorktreeCount: first.subagentWorktreeCount }),
         };
   const failed = results.find((result) => result._tag === "Failure");
   const isPending = results.some((result) => result.waiting);
   // A new search keeps showing the last refs from the same checkout until its first page arrives.
-  const sourceKey = targetKey === null ? null : JSON.stringify([target.environmentId, target.cwd]);
+  const sourceKey =
+    targetKey === null
+      ? null
+      : JSON.stringify([target.environmentId, target.cwd, refKind, groupSubagentWorktrees]);
   const [settled, setSettled] = useState<{
     readonly sourceKey: string;
     readonly results: typeof results;

@@ -23,6 +23,8 @@ import * as Path from "effect/Path";
 
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
+import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
+import * as TaskFolderStore from "./workspace/TaskFolderStore.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as VcsDriverRegistry from "./vcs/VcsDriverRegistry.ts";
 
@@ -310,6 +312,8 @@ it.effect("automatic pull only updates enabled, behind, clean default-branch che
       Layer.provide([
         git,
         Layer.mock(GitManager.GitManager)({}),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+        Layer.mock(TaskFolderStore.TaskFolderStore)({}),
         Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({
           resolve: ({ cwd }) =>
             Effect.succeed({ repository: { rootPath: cwd } } as VcsDriverRegistry.VcsDriverHandle),

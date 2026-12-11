@@ -291,6 +291,30 @@ describe("getBranchPickerItems", () => {
       expect(result.filteredItems).toEqual(["feature/ΟΣΑ"]);
     }
   });
+
+  it("keeps folded branches out of keyboard navigation until expanded", () => {
+    const branches = [
+      { ...branch("agent/topic"), subagentWorktree: true as const },
+      branch("main"),
+      branch("origin/main", true),
+    ];
+    const create = "__create_new_branch__:topic";
+    const collapsed = getBranchPickerItems({
+      branches,
+      normalizedQuery: "",
+      createBranchItemValue: create,
+    });
+    expect(collapsed.filteredItems).toEqual(["main", "origin/main", create]);
+    expect(collapsed.rowIndexByOption).toEqual([1, 3, 4]);
+    const expanded = getBranchPickerItems({
+      branches,
+      normalizedQuery: "",
+      createBranchItemValue: create,
+      showSubagentWorktrees: true,
+    });
+    expect(expanded.filteredItems).toEqual(["main", "origin/main", "agent/topic", create]);
+    expect(expanded.rowIndexByOption).toEqual([1, 3, 4, 5]);
+  });
 });
 
 describe("isBranchHoldCurrent", () => {

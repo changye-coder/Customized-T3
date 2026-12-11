@@ -137,11 +137,13 @@ export class EnvironmentCacheStore extends Context.Service<
     readonly loadVcsRefs: (
       environmentId: EnvironmentId,
       cwd: string,
+      groupSubagentWorktrees?: boolean,
     ) => Effect.Effect<Option.Option<VcsListRefsResult>, ConnectionPersistenceError>;
     readonly saveVcsRefs: (
       environmentId: EnvironmentId,
       cwd: string,
       refs: VcsListRefsResult,
+      groupSubagentWorktrees?: boolean,
     ) => Effect.Effect<void, ConnectionPersistenceError>;
     readonly removeVcsRefs: (
       environmentId: EnvironmentId,

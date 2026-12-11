@@ -67,6 +67,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { createAttachmentId } from "../attachmentStore.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
+import * as ThreadWorktreeCleanup from "./ThreadWorktreeCleanup.ts";
+import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -3831,6 +3835,421 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       assert.isNotNull((yield* orchestrator.getThreadProjection(grandchildId)).thread.deletedAt);
       assert.isNull((yield* orchestrator.getThreadProjection(otherId)).thread.deletedAt);
     }),
+  );
+
+  it.effect(
+    "deletion reclaims nested and archived worktrees, skips occupants and replays the cascade",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const git = yield* GitVcsDriver.GitVcsDriver;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const config = yield* ServerConfig.ServerConfig;
+        const now = yield* DateTime.now;
+        const parentId = ThreadId.make("runtime-delete-worktrees-parent");
+        const childId = ThreadId.make("runtime-delete-worktrees-child");
+        const dirtyId = ThreadId.make("runtime-delete-worktrees-dirty");
+        const sharedId = ThreadId.make("runtime-delete-worktrees-shared");
+        const occupant = ThreadId.make("runtime-delete-archived-occupant");
+        const projectId = ProjectId.make("runtime-delete-worktrees-project");
+        const repo = path.join(config.baseDir, "reclamation-project");
+        yield* fs.makeDirectory(repo, { recursive: true });
+        const runGit = (cwd: string, args: readonly string[]) =>
+          git.execute({ operation: "test", cwd, args });
+        yield* runGit(repo, ["init", "-b", "main"]);
+        yield* runGit(repo, [
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@example.test",
+          "commit",
+          "--allow-empty",
+          "-m",
+          "initial",
+        ]);
+        const worktrees = path.join(config.worktreesDir, "repo");
+        yield* fs.makeDirectory(worktrees, { recursive: true });
+        const addWorktree = Effect.fnUntraced(function* (name: string) {
+          const workspace = path.join(worktrees, name);
+          yield* runGit(repo, ["worktree", "add", "-b", `j3/${name}`, workspace]);
+          return workspace;
+        });
+        const cleanPath = yield* addWorktree("clean");
+        const dirtyPath = yield* addWorktree("dirty");
+        const sharedPath = yield* addWorktree("shared");
+        yield* fs.writeFileString(path.join(dirtyPath, "draft.txt"), "keep");
+        yield* seedProject({
+          projectId,
+          title: "Delete worktrees",
+          workspaceRoot: repo,
+          defaultModelSelection: modelSelection,
+          createdAt: DateTime.formatIso(now),
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("runtime-delete-worktrees-create"),
+          createdBy: "user",
+          creationSource: "web",
+          threadId: parentId,
+          projectId,
+          title: "Parent",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
+        const parent = (yield* orchestrator.getThreadProjection(parentId)).thread;
+        const child = (
+          threadId: ThreadId,
+          parentThreadId: ThreadId,
+          branch: string,
+          worktreePath: string,
+          archived: boolean,
+        ) => ({
+          id: EventId.make(`runtime-delete-worktrees-${threadId}-created`),
+          type: "thread.created" as const,
+          threadId,
+          occurredAt: now,
+          payload: {
+            ...parent,
+            id: threadId,
+            branch,
+            worktreePath,
+            archivedAt: archived ? now : null,
+            creationSource: "provider" as const,
+            lineage: {
+              parentThreadId,
+              rootThreadId: parentId,
+              relationshipToParent: "subagent" as const,
+            },
+          },
+        });
+        yield* eventSink.write({
+          events: [
+            child(childId, parentId, "j3/clean", cleanPath, true),
+            child(dirtyId, childId, "j3/dirty", dirtyPath, false),
+            child(sharedId, childId, "j3/shared", sharedPath, false),
+            child(occupant, ThreadId.make("unrelated-parent"), "j3/shared", sharedPath, true),
+          ],
+        });
+
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const refreshes: string[] = [];
+        const cleanup = yield* ThreadWorktreeCleanup.ThreadWorktreeCleanup.pipe(
+          Effect.provide(
+            ThreadWorktreeCleanup.layer.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  layerNoTaskFolders,
+                  Layer.succeed(EffectOutbox.EffectOutboxV2, {
+                    ...outbox,
+                    awaitSettled: () =>
+                      Effect.gen(function* () {
+                        // These fixtures launch no sessions or terminals. Acknowledge the committed teardown
+                        // jobs to exercise the real deletion receipt and outbox without a provider worker.
+                        const workerId = "worktree-test";
+                        for (;;) {
+                          const next = yield* outbox.claimNext({ workerId });
+                          if (Option.isNone(next)) return;
+                          yield* outbox.succeed({ workerId, effectId: next.value.id });
+                        }
+                      }),
+                  }),
+                  Layer.mock(TaskFolderStore.TaskFolderStore)({ list: Effect.succeed([]) }),
+                  Layer.mock(TerminalManager.TerminalManager)({ listMetadata: Effect.succeed([]) }),
+                  Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({
+                    refreshLocalStatus: (cwd) =>
+                      Effect.sync(() => refreshes.push(cwd)).pipe(Effect.as(null as never)),
+                  }),
+                  Layer.mock(GitWorkflow.GitWorkflowService)({
+                    removeWorktree: git.removeWorktree,
+                  }),
+                ),
+              ),
+            ),
+          ),
+        );
+        const preview = yield* cleanup.preview(parentId);
+        assert.deepEqual(
+          new Set(preview.threadIds),
+          new Set([parentId, childId, dirtyId, sharedId]),
+        );
+        assert.deepEqual(
+          preview.worktrees.map(({ path }) => path).sort(),
+          [cleanPath, dirtyPath].sort(),
+        );
+        const input = {
+          threadId: parentId,
+          commandId: CommandId.make("runtime-delete-worktrees"),
+          worktrees: preview.worktrees,
+        };
+        const deleted = yield* cleanup.deleteThread(input);
+        assert.deepEqual(new Set(deleted.threadIds), new Set(preview.threadIds));
+        assert.deepEqual(
+          deleted.worktrees.map(({ status }) => status),
+          ["removed", "retained"],
+        );
+        assert.equal(deleted.worktrees[0]?.branches[0]?.status, "removed");
+        assert.equal(deleted.worktrees[1]?.branches[0]?.status, "retained");
+        assert.isFalse(yield* fs.exists(cleanPath));
+        assert.isTrue(yield* fs.exists(dirtyPath));
+        assert.isTrue(yield* fs.exists(sharedPath));
+        assert.isNull((yield* orchestrator.getThreadProjection(occupant)).thread.deletedAt);
+        assert.lengthOf(refreshes, 1);
+        const replay = yield* cleanup.deleteThread(input);
+        assert.equal(replay.sequence, deleted.sequence);
+        assert.deepEqual(replay.threadIds, deleted.threadIds);
+        assert.equal(replay.worktrees[0]?.status, "already_removed");
+        assert.lengthOf(refreshes, 1);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(GitVcsDriver.layer, ServerSettings.layerTest()).pipe(
+            Layer.provideMerge(layerServerConfig),
+            Layer.provideMerge(layerPlatformTest),
+          ),
+        ),
+      ),
+  );
+
+  it.effect(
+    "task cleanup removes only a finished child's own worktree and keeps unsafe branches",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const git = yield* GitVcsDriver.GitVcsDriver;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const config = yield* ServerConfig.ServerConfig;
+        const now = yield* DateTime.now;
+        const parentId = ThreadId.make("runtime-task-cleanup-parent");
+        const strangerId = ThreadId.make("runtime-task-cleanup-stranger");
+        const projectId = ProjectId.make("runtime-task-cleanup-project");
+        const repo = path.join(config.baseDir, "task-cleanup-project");
+        yield* fs.makeDirectory(repo, { recursive: true });
+        const runGit = (cwd: string, args: readonly string[]) =>
+          git.execute({ operation: "test", cwd, args });
+        const identity = ["-c", "user.name=Test", "-c", "user.email=test@example.test"];
+        yield* runGit(repo, ["init", "-b", "main"]);
+        yield* runGit(repo, [...identity, "commit", "--allow-empty", "-m", "initial"]);
+        const worktrees = path.join(config.worktreesDir, "task-cleanup");
+        yield* fs.makeDirectory(worktrees, { recursive: true });
+        const names = ["done", "ahead", "dirty", "keep", "shared", "running"] as const;
+        const checkouts = new Map<string, string>();
+        for (const name of names) {
+          const workspace = path.join(worktrees, name);
+          yield* runGit(repo, ["worktree", "add", "-b", `j3/${name}`, workspace]);
+          checkouts.set(name, workspace);
+        }
+        const checkout = (name: (typeof names)[number]) => checkouts.get(name)!;
+        yield* runGit(checkout("ahead"), [
+          ...identity,
+          "commit",
+          "--allow-empty",
+          "-m",
+          "unmerged",
+        ]);
+        yield* fs.writeFileString(path.join(checkout("dirty"), "draft.txt"), "keep");
+        yield* seedProject({
+          projectId,
+          title: "Task cleanup",
+          workspaceRoot: repo,
+          defaultModelSelection: modelSelection,
+          createdAt: DateTime.formatIso(now),
+        });
+        for (const [id, suffix] of [
+          [parentId, "parent"],
+          [strangerId, "stranger"],
+        ] as const) {
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make(`runtime-task-cleanup-create-${suffix}`),
+            createdBy: "user",
+            creationSource: "web",
+            threadId: id,
+            projectId,
+            title: suffix,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+          });
+        }
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("runtime-task-cleanup-message"),
+          threadId: parentId,
+          messageId: MessageId.make("runtime-task-cleanup-message"),
+          text: "Delegate the work.",
+          attachments: [],
+          modelSelection,
+          dispatchMode: { type: "start_immediately" },
+        });
+        const parentRun = (yield* orchestrator.getThreadProjection(parentId)).runs[0]!;
+        for (const name of names) {
+          yield* orchestrator.dispatch({
+            type: "delegated_task.request",
+            createdBy: "agent",
+            creationSource: "mcp",
+            commandId: CommandId.make(`runtime-task-cleanup-request-${name}`),
+            parentThreadId: parentId,
+            parentRunId: parentRun.id,
+            parentNodeId: parentRun.rootNodeId!,
+            task: `Work in ${name}.`,
+            title: name,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            completionWake: "always",
+          });
+        }
+        const parent = yield* orchestrator.getThreadProjection(parentId);
+        const taskFor = (name: (typeof names)[number]) =>
+          parent.subagents.find((entry) => entry.title === name)!;
+        const bindings = new Map<string, { path: string; branch: string }>();
+        for (const name of names) {
+          const task = taskFor(name);
+          const childId = task.childThreadId!;
+          const child = yield* orchestrator.getThreadProjection(childId);
+          const childRun = child.runs[0]!;
+          const finished = name !== "running";
+          yield* eventSink.write({
+            events: [
+              {
+                id: EventId.make(`runtime-task-cleanup-${name}-placed`),
+                type: "thread.metadata-updated",
+                threadId: childId,
+                occurredAt: now,
+                payload: { ...child.thread, branch: `j3/${name}`, worktreePath: checkout(name) },
+              },
+              ...(!finished
+                ? []
+                : [
+                    {
+                      id: EventId.make(`runtime-task-cleanup-${name}-run`),
+                      type: "run.updated" as const,
+                      threadId: childId,
+                      runId: childRun.id,
+                      occurredAt: now,
+                      payload: { ...childRun, status: "completed" as const, completedAt: now },
+                    },
+                    {
+                      id: EventId.make(`runtime-task-cleanup-${name}-task`),
+                      type: "subagent.updated" as const,
+                      threadId: parentId,
+                      nodeId: task.id,
+                      occurredAt: now,
+                      payload: {
+                        ...task,
+                        status: "completed" as const,
+                        result: "Done",
+                        completedAt: now,
+                      },
+                    },
+                  ]),
+            ],
+          });
+          if (name !== "shared")
+            bindings.set(childId, { path: checkout(name), branch: `j3/${name}` });
+        }
+
+        const refreshes: string[] = [];
+        const cleanup = yield* ThreadWorktreeCleanup.ThreadWorktreeCleanup.pipe(
+          Effect.provide(
+            ThreadWorktreeCleanup.layer.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  layerNoTaskFolders,
+                  Layer.succeed(ProjectionStore.ProjectionStoreV2, {
+                    ...projections,
+                    // The spawn receipt is written by the real launcher; these children are placed by hand.
+                    getDelegatedWorktreeBinding: (_parent, child) =>
+                      Effect.succeed(bindings.get(child) ?? null),
+                  }),
+                  Layer.mock(TaskFolderStore.TaskFolderStore)({ list: Effect.succeed([]) }),
+                  Layer.mock(TerminalManager.TerminalManager)({ listMetadata: Effect.succeed([]) }),
+                  Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({
+                    refreshLocalStatus: (cwd) =>
+                      Effect.sync(() => refreshes.push(cwd)).pipe(Effect.as(null as never)),
+                  }),
+                  Layer.mock(GitWorkflow.GitWorkflowService)({
+                    removeWorktree: git.removeWorktree,
+                  }),
+                ),
+              ),
+            ),
+          ),
+        );
+        const clean = (name: (typeof names)[number], deleteBranch?: boolean) =>
+          cleanup.cleanTask({
+            parentThreadId: parentId,
+            taskId: taskFor(name).id,
+            ...(deleteBranch === undefined ? {} : { deleteBranch }),
+          });
+        const branchExists = (name: string) =>
+          runGit(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/j3/${name}`]).pipe(
+            Effect.as(true),
+            Effect.orElseSucceed(() => false),
+          );
+
+        assert.equal(
+          (yield* cleanup
+            .cleanTask({
+              parentThreadId: strangerId,
+              taskId: taskFor("done").id,
+            })
+            .pipe(Effect.flip)).reason,
+          "task_not_found",
+        );
+        assert.equal((yield* clean("running").pipe(Effect.flip)).reason, "task_busy");
+        assert.equal((yield* clean("shared").pipe(Effect.flip)).reason, "workspace_not_owned");
+        assert.isTrue(yield* fs.exists(checkout("running")));
+
+        const done = yield* clean("done");
+        assert.equal(done.status, "removed");
+        assert.equal(done.branches[0]?.status, "removed");
+        assert.isFalse(yield* fs.exists(checkout("done")));
+        assert.isFalse(yield* branchExists("done"));
+        assert.equal((yield* clean("done")).status, "already_removed");
+
+        const ahead = yield* clean("ahead");
+        assert.equal(ahead.status, "removed");
+        assert.deepEqual(
+          ahead.branches.map(({ status, reason }) => [status, reason]),
+          [["retained", "branch_safety"]],
+        );
+        assert.isFalse(yield* fs.exists(checkout("ahead")));
+        assert.isTrue(yield* branchExists("ahead"));
+
+        const dirty = yield* clean("dirty");
+        assert.equal(dirty.status, "retained");
+        assert.isTrue(yield* fs.exists(path.join(checkout("dirty"), "draft.txt")));
+        assert.isTrue(yield* branchExists("dirty"));
+
+        const keep = yield* clean("keep", false);
+        assert.equal(keep.status, "removed");
+        assert.deepEqual(
+          keep.branches.map(({ status, reason }) => [status, reason]),
+          [["retained", "branch_requested"]],
+        );
+        assert.isFalse(yield* fs.exists(checkout("keep")));
+        assert.isTrue(yield* branchExists("keep"));
+        assert.isAbove(refreshes.length, 0);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(GitVcsDriver.layer, ServerSettings.layerTest()).pipe(
+            Layer.provideMerge(layerServerConfig),
+            Layer.provideMerge(layerPlatformTest),
+          ),
+        ),
+      ),
   );
 
   it.effect("applies lifecycle commands idempotently and emits archive/removal shell deltas", () =>

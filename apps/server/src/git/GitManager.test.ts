@@ -11,6 +11,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -68,6 +69,7 @@ import * as SourceControlProviderRegistry from "../sourceControl/SourceControlPr
 import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
@@ -796,6 +798,8 @@ function makeManager(input?: {
 const asThreadId = (threadId: string) => threadId as ThreadId;
 
 const layerGitManagerTest = layerGitFixtureTemplates.pipe(
+  Layer.provideMerge(Layer.mock(ProjectionStore.ProjectionStoreV2)({})),
+  Layer.provideMerge(Layer.mock(TaskFolderStore.TaskFolderStore)({})),
   Layer.provideMerge(GitVcsDriver.layer),
   Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-git-manager-test-" })),
   Layer.provideMerge(VcsProcess.layer),
@@ -3585,7 +3589,12 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         // A project opened through a symlink to a subdirectory is still this repository.
         NodeFS.mkdirSync(NodePath.join(repoDir, "packages", "app"), { recursive: true });
         const linkedDir = NodePath.join(yield* makeTempDir("t3code-git-manager-link-"), "app");
-        NodeFS.symlinkSync(NodePath.join(repoDir, "packages", "app"), linkedDir);
+        const platform = yield* HostProcess.Platform;
+        NodeFS.symlinkSync(
+          NodePath.join(repoDir, "packages", "app"),
+          linkedDir,
+          platform === "win32" ? "junction" : "dir",
+        );
         const sibling = yield* makeManager({ providerScenario: { prListSequence: [[], []] } });
         yield* open(sibling, "feature/sibling", linkedDir);
         expect(yield* remoteHead("feature/sibling")).toBe(

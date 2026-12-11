@@ -1032,6 +1032,7 @@
   "15fbf832826c8bb5": ["Mudar para ", ["mode"]],
   "1606ea78606fccb5": "Nunca",
   "1650099f658e2d29": "Responder em um pull request",
+  "16503ca348adc51d": "Estes worktrees e os branches temporários elegíveis também serão removidos:",
   "1650e6f8bef29cb7": ["Copiar ", ["count"], " URLs de imagens"],
   "1651b2b4470b3502": "Lendo em voz alta",
   "16527af12fd41976": "bottom tabs",
@@ -6040,6 +6041,7 @@
     ]
   ],
   "730db67b8fa5c1ac": [["label"], " · indisponível"],
+  "731404fbfd290c26": "Tentou limpar o worktree da tarefa delegada",
   "731eb6db78ec1eeb": "Executar toda requisição",
   "732147fca729ea83": "Criar tarefa",
   "732a89aba392f0e2": "O relay concedeu escopos inesperados ao token de acesso DPoP.",
@@ -6650,6 +6652,7 @@
   "7d0b5223ec4c79e0": "Reconecte para excluir este branch.",
   "7d35634b7d263808": "Esta thread não tem diffs de turno prontos e o diff do worktree está vazio.",
   "7d57a302bcf7ca5d": "Trocando…",
+  "7d58e5f634b25c81": "Limpar o worktree de uma tarefa delegada",
   "7d58eea9b7b3617b": "Não foi possível sincronizar os dados do ambiente.",
   "7d74a624fd65f8a2": "Mantenha pressionado para copiar.",
   "7d81dfc4935197f7": "Acompanhar alterações",
@@ -9765,6 +9768,7 @@
       }
     ]
   ],
+  "b051913a8780f73b": "Worktree da tarefa delegada limpo",
   "b06180a9433ec7bc": "Notificações indisponíveis",
   "b069ded57ef01684": "Revisar os textos de boas-vindas",
   "b081c01918943e5b": "Falha ao copiar o link do PR",
@@ -9780,6 +9784,7 @@
       }
     ]
   ],
+  "b09a0395c315a990": "Excluir com worktrees",
   "b09ad1ea73a1d76c": "Mais recentes",
   "b0a1dc7cdfcb3222": "O suporte a anexos do servidor ainda está carregando.",
   "b0a2aea74890dbd9": "Ambiente indisponível",
@@ -11217,6 +11222,7 @@
   "cdb305d7c5065a39": "Thread",
   "cdc0f1dd80a50702": "Não resolvida",
   "cddc988a3dec56bf": "Usa o commit mais recente do branch remoto rastreado pelo branch base, mesmo que o nome seja diferente. Caso contrário, usa o branch de mesmo nome no origin. Usa seu branch local se esse branch remoto não existir.",
+  "cde9c8727d3b0cd5": "Excluir apenas as threads",
   "ce1b5bbd4fb7b003": "Revisões",
   "ce2136b36f87b655": "Conecte este ambiente para alterar as configurações dele.",
   "ce252445ae0cc578": "Uso atualizado",
@@ -11377,6 +11383,7 @@
   ],
   "cfda2965d282afc2": ["Branch: ", ["branch"]],
   "cfe4a7be59986805": ["Parada ", ["position"], ": ", ["title"]],
+  "cff331f2d4f6354c": "Thread excluída. Alguns worktrees ou branches foram mantidos.",
   "d0014927278c92ef": "Código-fonte",
   "d01cbbcbbb3545c6": "Mover para cima",
   "d026e4c5624bd14c": ["Fixar ", ["title"]],
@@ -11567,6 +11574,7 @@
   "d37430d49c7b81e2": "Responsáveis",
   "d374555bd90eaa78": "Iniciando o clone…",
   "d3763974939986f2": "porcentagem",
+  "d376630fb180534d": "Remover também estes worktrees e os branches temporários elegíveis?",
   "d38572763ff761a9": "O visualizador do dispositivo parou inesperadamente.",
   "d386d27d93fd803a": ["Fixar ", ["environment"]],
   "d39f4427827563b3": "Carregar mais",
@@ -12215,6 +12223,7 @@
   ],
   "dda0b75fc5854fda": "Excluir",
   "dda9fdfd76d93cca": ["Em execução há ", ["elapsed"], " s"],
+  "ddb06d5333c88a79": ["Árvores de trabalho de subagentes (", ["count"], ")"],
   "ddb7e6f8ce99e657": "Somente quem pode executar agentes nesta máquina pode enviar ou recusar o relatório.",
   "ddc0929c7efc970d": "Reiniciar turno",
   "de082c52595ec918": "ocultar abas",

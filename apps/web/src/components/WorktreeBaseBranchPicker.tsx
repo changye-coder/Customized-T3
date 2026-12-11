@@ -1,19 +1,15 @@
-import { trimAsciiWhitespace, type EnvironmentId } from "@t3tools/contracts";
+import { type EnvironmentId } from "@t3tools/contracts";
 import type { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages, plural, part } from "gt-react";
 import { ChevronDownIcon, GitBranchIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { usePaginatedBranches } from "../state/queries";
-import { useEnvironmentQuery, useEnvironmentQuerySelector } from "../state/query";
+import { useBranchRef, usePaginatedBranches } from "../state/queries";
+import { useEnvironmentQuerySelector } from "../state/query";
 import { useAtomCommand } from "../state/use-atom-command";
 import { vcsEnvironment } from "../state/vcs";
 import { BranchPicker, BranchPickerRefItem } from "./BranchPicker";
-import {
-  getBranchPickerItems,
-  resolveBranchTriggerLabel,
-  sanitizeNewRefName,
-} from "./BranchToolbar.logic";
+import { resolveBranchTriggerLabel, sanitizeNewRefName } from "./BranchToolbar.logic";
 import { MiddleTruncate } from "./ui/middle-truncate";
 import { Button } from "./ui/button";
 import { ComboboxTrigger } from "./ui/combobox";
@@ -67,23 +63,18 @@ export function WorktreeBaseBranchPicker({
     {
       environmentId,
       cwd: open ? cwd : null,
+      groupSubagentWorktrees: true,
       query: sanitizeNewRefName(query),
     },
     messages,
   );
-  const listedSelectedRef = value
-    ? branches.refs.find((branch) => branch.name === value)
-    : undefined;
-  const selectedRefQuery = useEnvironmentQuery(
-    cwd && value && startFromOrigin && listedSelectedRef === undefined
-      ? vcsEnvironment.listRefs({
-          environmentId,
-          input: { cwd, query: value, limit: 10 },
-        })
-      : null,
+  const listedRef = branches.refs.find((branch) => branch.name === value);
+  const queriedRef = useBranchRef(
+    environmentId,
+    open || startFromOrigin ? cwd : null,
+    listedRef ? null : value,
   );
-  const selectedRef =
-    listedSelectedRef ?? selectedRefQuery.data?.refs.find((branch) => branch.name === value);
+  const selectedRef = listedRef ?? queriedRef;
   const label = resolveBranchTriggerLabel(
     {
       activeWorktreePath: null,
@@ -95,10 +86,10 @@ export function WorktreeBaseBranchPicker({
     messages,
   );
   const branchByName = new Map(branches.refs.map((branch) => [branch.name, branch]));
-  const branchPickerItems = getBranchPickerItems({
-    branches: branchByName.values(),
-    normalizedQuery: trimAsciiWhitespace(query).toLowerCase(),
-  });
+  if (selectedRef?.subagentWorktree && !branchByName.has(selectedRef.name)) {
+    branchByName.set(selectedRef.name, selectedRef);
+  }
+  const subagentWorktreeCount = branches.data?.subagentWorktreeCount ?? 0;
   const hasNextPage = branches.data?.nextCursor != null;
   const shown = branches.refs.length;
   const total = branches.data?.totalCount ?? 0;
@@ -123,7 +114,13 @@ export function WorktreeBaseBranchPicker({
   };
   return (
     <BranchPicker
-      options={branchPickerItems}
+      branches={branchByName}
+      subagentWorktreeCount={
+        query.trim().length === 0 && selectedRef?.subagentWorktree
+          ? Math.max(subagentWorktreeCount, 1)
+          : subagentWorktreeCount
+      }
+      selectedSubagentWorktree={selectedRef?.subagentWorktree === true}
       value={value || null}
       query={query}
       onQueryChange={setQuery}

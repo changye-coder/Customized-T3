@@ -245,6 +245,7 @@ import * as ServerSettings from "./serverSettings.ts";
 import { invalidateSettingsSecrets } from "./sourceControl/sourceControlHostSecrets.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
+import * as ThreadWorktreeCleanup from "./orchestration-v2/ThreadWorktreeCleanup.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import { makePrepareTerminalLaunch } from "./workspace/restoreMissingWorktree.ts";
 import { terminalOutputStream, withOutputWindow } from "./terminal/OutputProtocol.ts";
@@ -2087,6 +2088,7 @@ export const layerWsRpc = (
       const deviceHostContext =
         yield* Effect.context<Effect.Services<ReturnType<typeof remoteSshDeviceHosts>>>();
       const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
+      const threadWorktreeCleanup = yield* ThreadWorktreeCleanup.ThreadWorktreeCleanup;
       const random = yield* SecureRandom.SecureRandom;
       // RPC client ids are only unique within one socket; terminals share viewers across sockets.
       const terminalViewerPrefix = yield* random.uuidV4();
@@ -2555,6 +2557,7 @@ export const layerWsRpc = (
             : { managedPolicy: serverSettings.managedPolicy }),
           shellResumeCompletionMarker: true,
           shellThreadFamilies: true,
+          threadWorktreeReclamation: true,
           threadLinkMetadata: true,
           shellOlderSettled: true,
           threadResumeCompletionMarker: true,
@@ -2732,7 +2735,16 @@ export const layerWsRpc = (
                   Effect.tap((result) =>
                     result.replayed ? Effect.void : recordClientCommandAnalytics(command),
                   ),
-                  Effect.map((result) => ({ sequence: result.sequence })),
+                  Effect.map((result) => ({
+                    sequence: result.sequence,
+                    ...(command.type !== "thread.delete"
+                      ? {}
+                      : {
+                          deletedThreadIds: result.storedEvents.flatMap(({ event }) =>
+                            event.type === "thread.deleted" ? [event.threadId] : [],
+                          ),
+                        }),
+                  })),
                   Effect.mapError((cause) => {
                     if (cause._tag === "EnvironmentAuthorizationError") return cause;
                     const detail = userFacingDispatchErrorMessage(cause);
@@ -2745,6 +2757,30 @@ export const layerWsRpc = (
                     });
                   }),
                 ),
+            ),
+          ),
+        [ORCHESTRATION_V2_WS_METHODS.previewThreadDeletion]: ({ threadId }) =>
+          threadWorktreeCleanup.preview(threadId).pipe(
+            Effect.mapError(
+              (cause) =>
+                new OrchestrationV2DispatchCommandError({
+                  commandId: CommandId.make("preview-thread-deletion"),
+                  commandType: "thread.delete",
+                  message: cause.message,
+                  cause,
+                }),
+            ),
+          ),
+        [ORCHESTRATION_V2_WS_METHODS.deleteThreadWithWorktrees]: (input) =>
+          startup.enqueueCommand(threadWorktreeCleanup.deleteThread(input)).pipe(
+            Effect.mapError(
+              (cause) =>
+                new OrchestrationV2DispatchCommandError({
+                  commandId: input.commandId,
+                  commandType: "thread.delete",
+                  message: userFacingDispatchErrorMessage(cause) ?? "Failed to delete thread.",
+                  cause,
+                }),
             ),
           ),
         [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) => threadManagement.stopWorkflow(input),

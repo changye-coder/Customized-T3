@@ -34,6 +34,8 @@ import * as VcsAutomaticFetchInterval from "./VcsAutomaticFetchInterval.ts";
 import * as VcsStatusBroadcaster from "./VcsStatusBroadcaster.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as GitManager from "../git/GitManager.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import * as VcsDriverRegistry from "./VcsDriverRegistry.ts";
@@ -870,6 +872,8 @@ describe("VcsStatusBroadcaster", () => {
         });
       const layerWorkflow = GitWorkflowService.layer.pipe(
         Layer.provide(driverLayerGated),
+        Layer.provide(Layer.mock(ProjectionStore.ProjectionStoreV2)({})),
+        Layer.provide(Layer.mock(TaskFolderStore.TaskFolderStore)({})),
         Layer.provide(
           Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({ resolve, detect: resolve }),
         ),

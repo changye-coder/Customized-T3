@@ -513,8 +513,12 @@ function queryBatchKey(environmentId: EnvironmentId) {
   return `${environmentId}:batch`;
 }
 
-function vcsRefsCacheKey(environmentId: EnvironmentId, cwd: string) {
-  return `${environmentId}:${cwd}`;
+function vcsRefsCacheKey(
+  environmentId: EnvironmentId,
+  cwd: string,
+  groupSubagentWorktrees = false,
+) {
+  return `${environmentId}:${groupSubagentWorktrees ? "grouped:" : ""}${cwd}`;
 }
 
 const decodeCatalog = Effect.fn("web.connectionStorage.decodeCatalog")(function* (raw: string) {
@@ -1059,11 +1063,11 @@ export const layer = Layer.effectContext(
         ),
       ),
       loadVcsRefs: Effect.fn("Persistence.EnvironmentCacheStore.loadVcsRefs")(
-        function (environmentId, cwd) {
+        function (environmentId, cwd, groupSubagentWorktrees) {
           return readDatabaseValue(
             database,
             VCS_REFS_STORE_NAME,
-            vcsRefsCacheKey(environmentId, cwd),
+            vcsRefsCacheKey(environmentId, cwd, groupSubagentWorktrees),
           ).pipe(
             Effect.flatMap((raw) => {
               if (typeof raw !== "string") {
@@ -1087,7 +1091,7 @@ export const layer = Layer.effectContext(
         },
       ),
       saveVcsRefs: Effect.fn("storage.saveVcsRefs")(
-        function* (environmentId, cwd, refs) {
+        function* (environmentId, cwd, refs, groupSubagentWorktrees) {
           const encoded = yield* encodeStoredVcsRefs({
             schemaVersion: 1,
             environmentId,
@@ -1097,7 +1101,7 @@ export const layer = Layer.effectContext(
           yield* writeDatabaseValue(
             database,
             VCS_REFS_STORE_NAME,
-            vcsRefsCacheKey(environmentId, cwd),
+            vcsRefsCacheKey(environmentId, cwd, groupSubagentWorktrees),
             encoded,
           );
         },
@@ -1113,7 +1117,16 @@ export const layer = Layer.effectContext(
             database,
             VCS_REFS_STORE_NAME,
             vcsRefsCacheKey(environmentId, cwd),
-          ).pipe(Effect.mapError((cause) => persistenceError("remove-vcs-refs", cause)));
+          ).pipe(
+            Effect.andThen(
+              removeDatabaseValue(
+                database,
+                VCS_REFS_STORE_NAME,
+                vcsRefsCacheKey(environmentId, cwd, true),
+              ),
+            ),
+            Effect.mapError((cause) => persistenceError("remove-vcs-refs", cause)),
+          );
         },
       ),
       clearVcsRefs: Effect.fn("Persistence.EnvironmentCacheStore.clearVcsRefs")(

@@ -62,6 +62,7 @@ import { buildCodexAdditionalContext } from "./CodexDeveloperInstructions.ts";
 import { DocumentText } from "./DocumentText.ts";
 import { EnvironmentThemeService } from "../environmentTheme.ts";
 import { ProviderRegistry } from "./ProviderRegistry.ts";
+import * as McpToolExposure from "../mcp/McpToolExposure.ts";
 import budget from "./agentContextBudget.json" with { type: "json" };
 
 // Registration only stores tool definitions, so the handlers' services are never called.
@@ -160,6 +161,27 @@ it.effect("loads user interaction and background waiting tools up front in Claud
       ["request_secret", { "anthropic/alwaysLoad": true }],
       ["send_to_user", { "anthropic/alwaysLoad": true }],
     ]);
+  }).pipe(Effect.provide(layerAdvertisedTools)),
+);
+
+it.effect("makes task cleanup discoverable through search without loading it up front", () =>
+  Effect.gen(function* () {
+    const mcp = yield* McpServer.McpServer;
+    const exposure = McpToolExposure.make(
+      () =>
+        mcp.tools.map(({ tool }) => ({
+          name: tool.name,
+          description: tool.description ?? "",
+          inputSchema: tool.inputSchema,
+        })),
+      () => Effect.void,
+    );
+    expect(exposure.isListed("session", "task_cleanup", "deferred")).toBe(false);
+    const tools = yield* exposure.search("session", "finished delegated subagent worktree", {
+      mode: "deferred",
+    });
+    expect(tools.map((tool) => tool.name)).toContain("task_cleanup");
+    expect(exposure.isListed("session", "task_cleanup", "deferred")).toBe(true);
   }).pipe(Effect.provide(layerAdvertisedTools)),
 );
 
