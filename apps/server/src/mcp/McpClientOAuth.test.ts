@@ -452,17 +452,25 @@ it.effect("authenticates a confidential client with Basic when the server lists 
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it("refuses loopback credential destinations when allowLoopback is false", () => {
+it("refuses loopback and unspecified credential destinations when allowLoopback is false", () => {
   for (const url of [
     "http://127.0.0.1:8080/token",
     "https://127.0.0.1:8443/token",
     "http://localhost:3773/register",
+    "https://localhost.:3773/register",
     "https://sub.localhost/oauth",
     "http://[::1]:9000/token",
+    "https://[::ffff:127.0.0.1]:8443/token",
+    "https://[::ffff:7f00:1]:8443/token",
+    "https://0.0.0.0:8443/token",
+    "https://[::]:8443/token",
+    "https://[::ffff:0.0.0.0]:8443/token",
   ]) {
-    assert.isDefined(parseCredentialDestination(url));
-    assert.isUndefined(parseCredentialDestination(url, { allowLoopback: false }));
+    assert.isUndefined(parseCredentialDestination(url, { allowLoopback: false }), url);
   }
+  assert.isDefined(parseCredentialDestination("http://127.0.0.1:8080/token"));
+  assert.isUndefined(parseCredentialDestination("http://0.0.0.0:8080/token"));
+  assert.isUndefined(parseCredentialDestination("http://[::]:8080/token"));
   assert.isDefined(
     parseCredentialDestination("https://auth.example.com/token", { allowLoopback: false }),
   );

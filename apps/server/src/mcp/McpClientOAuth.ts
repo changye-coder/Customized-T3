@@ -17,7 +17,11 @@ import * as Stream from "effect/Stream";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { isLoopbackHost, parseCredentialDestination } from "./mcpUpstreamDestination.ts";
+import {
+  isLoopbackHost,
+  parseCredentialDestination,
+  resolvesToLocalHost,
+} from "./mcpUpstreamDestination.ts";
 
 /** Safe to show: never carries a URL with a code, a token or a secret. */
 export class McpClientOAuthError extends Schema.TaggedError<McpClientOAuthError>()(
@@ -292,6 +296,11 @@ const make = Effect.gen(function* () {
       .pipe(Effect.map((hex) => `mcp-client-oauth-${hex.slice(0, 32)}`));
   const urlOf = (server: ResolvedMcpServer) =>
     server.transport.type === "http" ? server.transport.url : undefined;
+  const serverAllowsLoopback = (server: ResolvedMcpServer) => {
+    const url = urlOf(server);
+    const parsed = url === undefined ? undefined : parseCredentialDestination(url);
+    return parsed !== undefined && isLoopbackHost(parsed.hostname);
+  };
   const fail = (server: ResolvedMcpServer, detail: string) =>
     new McpClientOAuthError({ server: server.name, detail });
   const refuseTrust = (server: ResolvedMcpServer) =>
@@ -304,8 +313,17 @@ const make = Effect.gen(function* () {
     random.randomBytes(bytes).pipe(Effect.map(Base64Url.encode));
 
   /** Status and a JSON object body; redirects are never followed, so a token can't leave. */
-  const send = (request: HttpClientRequest.HttpClientRequest) =>
-    http.execute(HttpClientRequest.acceptJson(request)).pipe(
+  const send = Effect.fn("McpClientOAuth.send")(function* (
+    request: HttpClientRequest.HttpClientRequest,
+    options?: { readonly allowLoopback?: boolean },
+  ) {
+    if (options?.allowLoopback === false) {
+      const destination = parseCredentialDestination(request.url, { allowLoopback: false });
+      if (destination === undefined || (yield* resolvesToLocalHost(destination.hostname))) {
+        return yield* Effect.fail("loopback_destination_refused" as const);
+      }
+    }
+    return yield* http.execute(HttpClientRequest.acceptJson(request)).pipe(
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       // Span attributes would record discovered and configured URLs.
@@ -320,6 +338,7 @@ const make = Effect.gen(function* () {
       ),
       Effect.timeout(REQUEST_TIMEOUT),
     );
+  });
 
   /**
    * A server may name its resource metadata only in the challenge to an unauthenticated request
@@ -341,8 +360,8 @@ const make = Effect.gen(function* () {
       Effect.flatMap((url) => (url === undefined ? Effect.undefined : metadata(url.toString()))),
     );
 
-  const metadata = (url: string) =>
-    send(HttpClientRequest.get(url)).pipe(
+  const metadata = (url: string, options?: { readonly allowLoopback?: boolean }) =>
+    send(HttpClientRequest.get(url), options).pipe(
       Effect.map((response) => (response.status === 200 ? response.body : undefined)),
       Effect.orElseSucceed(() => undefined),
     );
@@ -373,12 +392,18 @@ const make = Effect.gen(function* () {
     if (issuer === undefined) return null;
     const issuerPath = issuer.pathname === "/" ? "" : issuer.pathname;
     const authServer =
-      (yield* metadata(`${issuer.origin}/.well-known/oauth-authorization-server${issuerPath}`)) ??
-      (yield* metadata(`${issuer.origin}/.well-known/openid-configuration${issuerPath}`)) ??
+      (yield* metadata(`${issuer.origin}/.well-known/oauth-authorization-server${issuerPath}`, {
+        allowLoopback,
+      })) ??
+      (yield* metadata(`${issuer.origin}/.well-known/openid-configuration${issuerPath}`, {
+        allowLoopback,
+      })) ??
       // OpenID Connect Discovery appends to an issuer's path instead.
       (issuerPath === ""
         ? undefined
-        : yield* metadata(`${issuer.origin}${issuerPath}/.well-known/openid-configuration`));
+        : yield* metadata(`${issuer.origin}${issuerPath}/.well-known/openid-configuration`, {
+            allowLoopback,
+          }));
     const value = discoveryFrom(issuer.toString(), protectedResource, authServer, allowLoopback);
     discovered.set(url, { at: now, value });
     return value;
@@ -437,9 +462,9 @@ const make = Effect.gen(function* () {
         fields.client_secret = client.secret;
       }
     }
-    const response = yield* send(HttpClientRequest.bodyUrlParams(request, fields)).pipe(
-      Effect.mapError(() => fail(server, `Couldn't reach ${server.name}'s sign-in server.`)),
-    );
+    const response = yield* send(HttpClientRequest.bodyUrlParams(request, fields), {
+      allowLoopback: serverAllowsLoopback(server),
+    }).pipe(Effect.mapError(() => fail(server, `Couldn't reach ${server.name}'s sign-in server.`)));
     const accessToken = stringOf(response.body?.access_token);
     if (response.status === 200 && accessToken !== undefined) {
       const expiresIn = response.body?.expires_in;
@@ -480,6 +505,7 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.orDie);
     const response = yield* send(
       HttpClientRequest.post(endpoint).pipe(HttpClientRequest.bodyText(body, "application/json")),
+      { allowLoopback: serverAllowsLoopback(server) },
     ).pipe(Effect.mapError(() => fail(server, `Couldn't reach ${server.name}'s sign-in server.`)));
     const clientId = stringOf(response.body?.client_id);
     if (clientId === undefined) {
