@@ -1,5 +1,6 @@
 import type { OrchestrationV2ThreadProjection, ScopedThreadRef } from "@t3tools/contracts";
 import { useGT, useLocale } from "gt-react";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { useSyncExternalStore } from "react";
 
 import { formatContextWindowTokens } from "../../lib/contextWindow";
@@ -311,6 +312,7 @@ export function ThreadDetailsTokenMetricsRows({
 }) {
   const gt = useGT();
   const locale = useLocale();
+  const formattingLocale = useFormattingLocale();
   if (metrics === null) return null;
 
   const primaryRate = metrics.currentTokPerSec ?? metrics.averageTokPerSec ?? metrics.peakTokPerSec;
@@ -439,11 +441,11 @@ export function ThreadDetailsTokenMetricsRows({
                 {gt`Latest turn cache hit: ${{ percent: cacheValue }}`}
               </span>
               <span className="text-muted-foreground">
-                {gt`${{ cached: formatContextWindowTokens(cache.latestCachedTokens) }} cached of ${{ input: formatContextWindowTokens(cache.latestInputTokens) }} input tokens`}
+                {gt`${{ cached: formatContextWindowTokens(cache.latestCachedTokens, formattingLocale) }} cached of ${{ input: formatContextWindowTokens(cache.latestInputTokens, formattingLocale) }} input tokens`}
               </span>
               {cache.turnCount > 1 ? (
                 <span className="text-muted-foreground">
-                  {gt`Session total: ${{ percent: formatCachePercent(cache.sessionHitRate) }} (${{ cached: formatContextWindowTokens(cache.sessionCachedTokens) }} / ${{ input: formatContextWindowTokens(cache.sessionInputTokens) }} · ${{ turns: cache.turnCount }} turns)`}
+                  {gt`Session total: ${{ percent: formatCachePercent(cache.sessionHitRate) }} (${{ cached: formatContextWindowTokens(cache.sessionCachedTokens, formattingLocale) }} / ${{ input: formatContextWindowTokens(cache.sessionInputTokens, formattingLocale) }} · ${{ turns: cache.turnCount }} turns)`}
                 </span>
               ) : null}
             </>
