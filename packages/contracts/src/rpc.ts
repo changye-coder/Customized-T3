@@ -2338,6 +2338,19 @@ const WsSubscribeDeviceStateRpc = Rpc.make(WS_METHODS.subscribeDeviceState, {
   stream: true,
 });
 
+const WsPreviewThreadDeletionRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.previewThreadDeletion, {
+  payload: OrchestrationV2RpcSchemas.previewThreadDeletion.input,
+  success: OrchestrationV2RpcSchemas.previewThreadDeletion.output,
+  error: Schema.Union([OrchestrationV2DispatchCommandError, EnvironmentAuthorizationError]),
+});
+const WsDeleteThreadWithWorktreesRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.deleteThreadWithWorktrees,
+  {
+    payload: OrchestrationV2RpcSchemas.deleteThreadWithWorktrees.input,
+    success: OrchestrationV2RpcSchemas.deleteThreadWithWorktrees.output,
+    error: Schema.Union([OrchestrationV2DispatchCommandError, EnvironmentAuthorizationError]),
+  },
+);
 const WsOrchestrationV2DispatchCommandRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
   payload: OrchestrationV2RpcSchemas.dispatchCommand.input,
   success: OrchestrationV2RpcSchemas.dispatchCommand.output,
@@ -2983,6 +2996,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeAuthAccessRpc,
   WsSubscribeResourceTelemetryRpc,
   WsOrchestrationV2DispatchCommandRpc,
+  WsPreviewThreadDeletionRpc,
+  WsDeleteThreadWithWorktreesRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,
   WsOrchestrationV2GetNativeChildWorkRpc,
   WsOrchestrationV2StopWorkflowRpc,

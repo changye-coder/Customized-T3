@@ -247,8 +247,7 @@ export const extractAntigravityElicitationForm: NonNullable<
         prepared[id] = selected.length > 0 ? selected : undefined;
         prepared[`${id}_other`] = extra.join("\n");
       }
-      const content = form.content(prepared);
-      return content === undefined ? { action: "cancel" } : { action: "accept", content };
+      return form.respond(prepared);
     },
   };
 };

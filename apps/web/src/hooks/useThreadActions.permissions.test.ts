@@ -5,6 +5,8 @@ import {
   ProjectId,
   ThreadId,
   type ScopedThreadRef,
+  type WorktreeReclamationCandidate,
+  type WorktreeReclamationOutcome,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
@@ -21,8 +23,13 @@ import {
 } from "../threadDetailsExpandedStore";
 
 const state = vi.hoisted(() => ({
-  serverConfig: { shellThreadFamilies: false },
+  serverConfig: { shellThreadFamilies: false, threadWorktreeReclamation: false },
+  preview: [] as WorktreeReclamationCandidate[],
+  outcomes: [] as WorktreeReclamationOutcome[],
+  cascadeIds: [] as ThreadId[],
+  previewRequests: [] as unknown[],
   familyLookupFails: false,
+  sessionLookupFails: false,
   scopes: new Map<string, Set<string>>(),
   threads: [] as {
     environmentId: EnvironmentId;
@@ -53,7 +60,6 @@ const state = vi.hoisted(() => ({
   confirm: vi.fn<(message: string) => Promise<boolean>>(),
   toasts: [] as string[],
   afterRequest: undefined as ((action: string) => void) | undefined,
-  sessionLookupFails: false,
 }));
 
 vi.mock("react", () => ({
@@ -81,34 +87,50 @@ vi.mock("../state/use-atom-command", () => ({
     async (request: { environmentId: string; input: { threadId?: string } }) => {
       state.requests.push({ action, ...request });
       const scope =
-        action === "removeWorktree" ? AuthSourceControlWriteScope : AuthOrchestrationOperateScope;
+        action === "deleteWithWorktrees"
+          ? AuthSourceControlWriteScope
+          : AuthOrchestrationOperateScope;
       if (!state.scopes.get(request.environmentId)?.has(scope)) {
         return AsyncResult.failure(Cause.fail(new Error("Server denied the request")));
       }
       state.afterRequest?.(action);
-      return AsyncResult.success(undefined);
+      return AsyncResult.success(
+        action === "deleteWithWorktrees"
+          ? { sequence: 1, threadIds: state.cascadeIds, worktrees: state.outcomes }
+          : action === "delete"
+            ? { sequence: 1 }
+            : undefined,
+      );
     },
 }));
 vi.mock("../state/use-atom-query-runner", () => ({
-  useAtomQueryRunner: (family: unknown) => async (environmentId: string) =>
-    family === "threadFamily"
-      ? state.familyLookupFails
+  useAtomQueryRunner: (family: unknown) => async (request: unknown) => {
+    if (family === "threadDeletionPreview") {
+      state.previewRequests.push(request);
+      return AsyncResult.success({ worktrees: state.preview });
+    }
+    if (family === "threadFamily") {
+      return state.familyLookupFails
         ? AsyncResult.failure(Cause.fail(new Error("Family lookup failed")))
-        : AsyncResult.success({ threads: state.familyThreads })
-      : family === "worktreeThreadIds"
-        ? AsyncResult.success({ threadIds: state.worktreeThreadIds })
-        : state.sessionLookupFails
-          ? AsyncResult.failure(Cause.fail(new Error("Session lookup failed")))
-          : AsyncResult.success({
-              authenticated: true,
-              scopes: [...(state.scopes.get(environmentId) ?? [])],
-              auth: { serverUpdateScope: "environment:maintain" },
-            }),
+        : AsyncResult.success({ threads: state.familyThreads });
+    }
+    if (family === "worktreeThreadIds") {
+      return AsyncResult.success({ threadIds: state.worktreeThreadIds });
+    }
+    return state.sessionLookupFails
+      ? AsyncResult.failure(Cause.fail(new Error("Session lookup failed")))
+      : AsyncResult.success({
+          authenticated: true,
+          scopes: typeof request === "string" ? [...(state.scopes.get(request) ?? [])] : [],
+          auth: { serverUpdateScope: "environment:maintain" },
+        });
+  },
 }));
 vi.mock("../state/orchestration", () => ({
   orchestrationEnvironment: {
     threadFamily: "threadFamily",
     worktreeThreadIds: "worktreeThreadIds",
+    threadDeletionPreview: "threadDeletionPreview",
   },
 }));
 vi.mock("../state/server", async (importOriginal) => {
@@ -125,6 +147,7 @@ vi.mock("../state/threads", () => ({
       "archive",
       "unarchive",
       "delete",
+      "deleteWithWorktrees",
       "settle",
       "unsettle",
       "pin",
@@ -285,6 +308,7 @@ const operations = [
 beforeEach(() => {
   state.serverConfig.shellThreadFamilies = false;
   state.familyLookupFails = false;
+  state.sessionLookupFails = false;
   state.familyThreads = [];
   state.worktreeThreadIds = [];
   state.scopes = new Map([
@@ -308,7 +332,11 @@ beforeEach(() => {
   state.confirm.mockReset().mockResolvedValue(true);
   state.toasts = [];
   state.afterRequest = undefined;
-  state.sessionLookupFails = false;
+  state.serverConfig.threadWorktreeReclamation = false;
+  state.preview = [];
+  state.previewRequests = [];
+  state.cascadeIds = [];
+  state.outcomes = [];
   useRightPanelStore.setState(useRightPanelStore.getInitialState(), true);
   useDiffPanelStore.setState(useDiffPanelStore.getInitialState(), true);
   usePreviewMiniPlayerStore.setState(usePreviewMiniPlayerStore.getInitialState(), true);
@@ -334,6 +362,36 @@ describe("thread action permissions", () => {
       expect(state.requests).toEqual([
         expect.objectContaining({ action: name, environmentId: secondary }),
       ]);
+    },
+  );
+
+  it.each(["confirmAndDeleteThread", "confirmAndUnpinThread"] as const)(
+    "%s blocks a forbidden confirmation",
+    async (action) => {
+      await useThreadActions()[action](target);
+      expect(state.confirm).not.toHaveBeenCalled();
+      expect(state.requests).toEqual([]);
+    },
+  );
+
+  it.each(["confirmAndDeleteThread", "confirmAndUnpinThread"] as const)(
+    "%s rechecks after the confirmation",
+    async (action) => {
+      state.scopes.get(secondary)!.add(AuthOrchestrationOperateScope);
+      const confirmation = Promise.withResolvers<boolean>();
+      const opened = Promise.withResolvers<void>();
+      state.confirm.mockImplementationOnce(() => {
+        opened.resolve();
+        return confirmation.promise;
+      });
+      const result = useThreadActions()[action](target);
+      await opened.promise;
+      expect(state.confirm).toHaveBeenCalledOnce();
+      state.scopes.get(secondary)!.clear();
+      confirmation.resolve(true);
+      await result;
+      expect(state.requests).toEqual([]);
+      expect(state.localEffects).toEqual([]);
     },
   );
 
@@ -381,10 +439,11 @@ describe("thread action permissions", () => {
     expect(state.localEffects).toEqual([
       "release-uploads:thread",
       "clear-draft:thread",
+      "clear-terminal-ui",
       "release-uploads:side-chat",
       "clear-draft:side-chat",
-      "refresh-archive",
       "clear-terminal-ui",
+      "refresh-archive",
     ]);
     expect(state.localEffects).not.toContain("clear-draft:fork");
     expect(state.localEffects).not.toContain("clear-draft:other-side-chat");
@@ -400,20 +459,21 @@ describe("thread action permissions", () => {
     expect(state.localEffects).toContain("clear-draft:thread");
   });
 
-  it.each([{ reason: "without source-control permission", sessionLookupFails: false }])(
-    "deletes a worktree thread and keeps its worktree $reason",
-    async ({ sessionLookupFails }) => {
-      state.scopes.get(secondary)!.add(AuthOrchestrationOperateScope);
-      state.threads[0]!.worktreePath = "/worktrees/thread";
-      state.sessionLookupFails = sessionLookupFails;
-      seedThreadPanelState(target);
-      expect((await useThreadActions().deleteThread(target))._tag).toBe("Success");
-      expect(state.confirm).not.toHaveBeenCalled();
-      expect(state.requests.map((request) => request.action)).toEqual(["stopSession", "delete"]);
-      expect(state.localEffects).toContain("clear-terminal-ui");
-      expect(threadPanelStatePresence(target)).toEqual(panelStateCleared);
-    },
-  );
+  it.each([
+    { reason: "without source-control permission", sessionLookupFails: false },
+    { reason: "when the session lookup fails", sessionLookupFails: true },
+  ])("deletes a worktree thread and keeps its worktree $reason", async ({ sessionLookupFails }) => {
+    state.scopes.get(secondary)!.add(AuthOrchestrationOperateScope);
+    if (sessionLookupFails) state.scopes.get(secondary)!.add(AuthSourceControlWriteScope);
+    state.threads[0]!.worktreePath = "/worktrees/thread";
+    state.sessionLookupFails = sessionLookupFails;
+    seedThreadPanelState(target);
+    expect((await useThreadActions().deleteThread(target))._tag).toBe("Success");
+    expect(state.confirm).not.toHaveBeenCalled();
+    expect(state.requests.map((request) => request.action)).toEqual(["stopSession", "delete"]);
+    expect(state.localEffects).toContain("clear-terminal-ui");
+    expect(threadPanelStatePresence(target)).toEqual(panelStateCleared);
+  });
 
   function seedWorktreeThread(
     children: ReadonlyArray<{
@@ -478,6 +538,60 @@ describe("thread action permissions", () => {
     expect(readThreadDetailsExpanded(sideChatRef, "issues")).toBe(false);
   });
 
+  it("uses the existing delete command on servers without reclamation", async () => {
+    seedWorktreeThread();
+    state.confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    expect((await useThreadActions().confirmAndDeleteThread(target))._tag).toBe("Success");
+    expect(state.previewRequests).toEqual([]);
+    expect(state.requests.map((request) => request.action)).toEqual(["stopSession", "delete"]);
+  });
+
+  it("confirms automatic worktrees from the archived parent's environment and clears omitted child state", async () => {
+    state.scopes
+      .get(secondary)!
+      .add(AuthOrchestrationOperateScope)
+      .add(AuthSourceControlWriteScope);
+    state.serverConfig.threadWorktreeReclamation = true;
+    state.threads = [];
+    const child = ThreadId.make("archived-child");
+    const worktree = {
+      path: "/worktrees/child",
+      automatic: true,
+      checkouts: [
+        {
+          path: "/worktrees/child",
+          repository: "/project",
+          branch: "j3/child",
+          head: "abc",
+          temporaryBranch: true,
+        },
+      ],
+    } satisfies WorktreeReclamationCandidate;
+    state.preview = [worktree];
+    state.cascadeIds = [target.threadId, child];
+    state.outcomes = [{ path: worktree.path, status: "retained", branches: [] }];
+    const childRef = { ...target, threadId: child };
+    seedThreadPanelState(childRef);
+    expect((await useThreadActions().confirmAndDeleteThread(target, "Archived"))._tag).toBe(
+      "Success",
+    );
+    expect(state.previewRequests).toEqual([
+      { environmentId: secondary, input: { threadId: target.threadId } },
+    ]);
+    expect(state.confirm).toHaveBeenCalledOnce();
+    expect(state.confirm.mock.calls[0]?.[0]).toContain("j3/child");
+    expect(state.requests).toEqual([
+      expect.objectContaining({
+        action: "deleteWithWorktrees",
+        environmentId: secondary,
+        input: expect.objectContaining({ worktrees: [worktree] }),
+      }),
+    ]);
+    expect(state.localEffects).toContain("clear-draft:archived-child");
+    expect(threadPanelStatePresence(childRef)).toEqual(panelStateCleared);
+    expect(state.toasts).toContain("Thread deleted. Some worktrees or branches were kept.");
+  });
+
   it("offers to delete the worktree when idle subagents are omitted from the shell, and keeps it if family lookup fails", async () => {
     state.serverConfig.shellThreadFamilies = true;
     seedWorktreeThread();
@@ -505,5 +619,18 @@ describe("thread action permissions", () => {
   it("keeps the worktree when a regular fork child shares it", async () => {
     seedWorktreeThread([{ id: ThreadId.make("fork"), relationship: "fork" }]);
     await expectWorktreeDelete("kept");
+  });
+
+  it("keeps worktrees when the user declines the extra worktree confirmation", async () => {
+    state.scopes
+      .get(secondary)!
+      .add(AuthOrchestrationOperateScope)
+      .add(AuthSourceControlWriteScope);
+    state.serverConfig.threadWorktreeReclamation = true;
+    state.preview = [{ path: "/worktrees/thread", automatic: false, checkouts: [] }];
+    state.confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    expect((await useThreadActions().confirmAndDeleteThread(target))._tag).toBe("Success");
+    expect(state.confirm).toHaveBeenCalledTimes(2);
+    expect(state.requests.map((request) => request.action)).toEqual(["delete"]);
   });
 });

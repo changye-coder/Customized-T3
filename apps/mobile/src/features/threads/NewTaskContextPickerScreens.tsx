@@ -43,7 +43,7 @@ import type { AppBarSearch } from "../../components/ui/AppBar";
 import { branchBadgeLabel, useNewTaskFlow } from "./new-task-flow-provider";
 import { checkoutNewTaskBranch } from "./checkout-new-task-branch";
 import { filterNewTaskBranches } from "./new-task-context-presentation";
-import { useDebouncedValue, usePaginatedBranches } from "../../state/queries";
+import { useBranchRef, useDebouncedValue, usePaginatedBranches } from "../../state/queries";
 import { setPendingConnectionError } from "../../state/use-remote-environment-registry";
 
 import { useEnvironmentPresentation } from "../../state/presentation";
@@ -54,6 +54,7 @@ import {
   useConnectionDiagnosis,
 } from "../connection/ConnectionDiagnosisDetails";
 import { environmentStatusText } from "../connection/environmentStatusText";
+import { SubagentWorktreeDisclosure } from "./git/SubagentWorktreeDisclosure";
 
 const BRANCH_SEARCH_DEBOUNCE_MS = 150;
 
@@ -299,6 +300,7 @@ export function NewTaskBranchPickerRouteScreen() {
     environmentId: flow.selectedProject?.environmentId ?? null,
     cwd: flow.selectedProject?.workspaceRoot || null,
     query: debouncedBranchQuery,
+    groupSubagentWorktrees: true,
   });
   const branchesLoading =
     branchSearchQuery !== debouncedBranchQuery ||
@@ -367,6 +369,7 @@ export function NewTaskBranchPickerRouteScreen() {
       title={flow.workspaceMode === "worktree" ? gt`Base branch` : gt`Branch`}
       project={flow.selectedProject}
       branches={filterNewTaskBranches(branchState.refs, branchQuery)}
+      subagentWorktreeCount={branchState.data?.subagentWorktreeCount}
       selectedBranchName={
         flow.selectedBranchName ??
         flow.availableBranches.find((branch) => branch.current)?.name ??
@@ -497,6 +500,7 @@ export function BranchPickerScreen(props: {
   readonly title: string;
   readonly project: EnvironmentProject | null;
   readonly branches: readonly VcsRef[];
+  readonly subagentWorktreeCount?: number | undefined;
   readonly selectedBranchName: string | null;
   readonly query: string;
   readonly onQueryChange: (query: string) => void;
@@ -532,6 +536,24 @@ export function BranchPickerScreen(props: {
     props.branches.find((branch) => branch.current)?.name ??
     props.branches.find((branch) => branch.isDefault)?.name ??
     null;
+  const searching = props.query.trim().length > 0;
+  const listedSelectedRef = props.branches.find((branch) => branch.name === selectedBranchName);
+  const queriedSelectedRef = useBranchRef(
+    props.project?.environmentId ?? null,
+    props.project?.workspaceRoot ?? null,
+    !searching && listedSelectedRef === undefined ? selectedBranchName : null,
+  );
+  const selectedSubagent = (listedSelectedRef ?? queriedSelectedRef)?.subagentWorktree === true;
+  const subagentBranches = props.branches.filter((branch) => branch.subagentWorktree);
+  if (!searching && queriedSelectedRef?.subagentWorktree)
+    subagentBranches.unshift(queriedSelectedRef);
+  const subagentCount = Math.max(props.subagentWorktreeCount ?? 0, subagentBranches.length);
+  const autoExpanded = searching || selectedSubagent;
+  const [expansion, setExpansion] = useState<{ autoExpanded: boolean; expanded: boolean } | null>(
+    null,
+  );
+  if (expansion !== null && expansion.autoExpanded !== autoExpanded) setExpansion(null);
+  const expanded = expansion?.autoExpanded === autoExpanded ? expansion.expanded : autoExpanded;
   const branchListContentStyle = {
     paddingBottom: searchToolbarInset
       ? searchToolbarInset + 16
@@ -546,7 +568,7 @@ export function BranchPickerScreen(props: {
     {
       key: "local",
       title: gt`Local branches`,
-      data: props.branches.filter((branch) => !branch.isRemote),
+      data: props.branches.filter((branch) => !branch.isRemote && !branch.subagentWorktree),
     },
     {
       key: "remote",
@@ -554,6 +576,9 @@ export function BranchPickerScreen(props: {
       data: props.branches.filter((branch) => branch.isRemote === true),
     },
   ].filter((section) => section.data.length > 0);
+  if (subagentCount > 0) {
+    branchSections.push({ key: "subagent", title: "", data: expanded ? subagentBranches : [] });
+  }
 
   const branchListHeader = props.worktree ? (
     <View
@@ -571,7 +596,7 @@ export function BranchPickerScreen(props: {
   ) : null;
 
   const branchContent =
-    props.branches.length === 0 ? (
+    branchSections.length === 0 && !props.hasMore ? (
       <ScrollView
         className="flex-1 bg-sheet android:bg-sheet-solid"
         contentInsetAdjustmentBehavior="automatic"
@@ -620,22 +645,35 @@ export function BranchPickerScreen(props: {
         }
         ListHeaderComponent={branchListHeader}
         ListFooterComponent={
-          props.refreshing ? (
+          props.hasMore ? (
             <View className="items-center py-4">
-              <AppActivityIndicator />
+              <Button
+                label={gt`Load more`}
+                tone="text"
+                loading={props.refreshing}
+                onPress={props.onLoadMore}
+              />
             </View>
           ) : null
         }
         onEndReached={props.hasMore ? props.onLoadMore : undefined}
         onEndReachedThreshold={0.35}
-        renderSectionHeader={({ section }) => (
-          <Text
-            accessibilityRole="header"
-            className="px-4 pt-2 pb-2 text-sm font-t3-medium text-foreground-muted"
-          >
-            {section.title}
-          </Text>
-        )}
+        renderSectionHeader={({ section }) =>
+          section.key === "subagent" ? (
+            <SubagentWorktreeDisclosure
+              count={subagentCount}
+              expanded={expanded}
+              onPress={() => setExpansion({ autoExpanded, expanded: !expanded })}
+            />
+          ) : (
+            <Text
+              accessibilityRole="header"
+              className="px-4 pt-2 pb-2 text-sm font-t3-medium text-foreground-muted"
+            >
+              {section.title}
+            </Text>
+          )
+        }
         renderItem={({ item, index, section }) => (
           <SelectionRow
             icon="arrow.triangle.branch"

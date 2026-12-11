@@ -13,6 +13,7 @@ vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({}),
 }));
 vi.mock("../../../components/ui/SheetHeader", () => ({ SheetHeader: () => null }));
+vi.mock("./SubagentWorktreeDisclosure", () => ({ SubagentWorktreeDisclosure: () => null }));
 vi.mock("../../../components/ui/FitSheet", () => ({
   FitSheet: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
@@ -51,6 +52,7 @@ vi.mock("../../../state/use-selected-thread-git-state", () => ({
   }),
 }));
 vi.mock("../../../state/queries", () => ({
+  useBranchRef: () => null,
   usePaginatedBranches: () => ({ data: null, refs: [], isPending: false }),
 }));
 vi.mock("../../../state/use-selected-thread-git-actions", () => ({

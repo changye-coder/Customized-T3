@@ -1,4 +1,8 @@
+import { worktreeDeletionList } from "@t3tools/client-runtime/operations";
+import type { WorktreeReclamationCandidate } from "@t3tools/contracts";
 import { isSameOrInsideProjectPath } from "@t3tools/shared/path";
+import { msg } from "gt-react";
+import { m } from "./i18n/messages";
 
 import type { Project, ThreadShell } from "./types";
 
@@ -31,6 +35,15 @@ export function getOrphanedWorktreePathForThread(
     );
 
   return isShared ? null : targetWorktreePath;
+}
+
+export function automaticWorktreeDeletionMessage(
+  worktrees: ReadonlyArray<WorktreeReclamationCandidate>,
+): string {
+  return [
+    m(msg("These worktrees and eligible temporary branches will also be removed:")),
+    worktreeDeletionList(worktrees),
+  ].join("\n");
 }
 
 export function formatWorktreePathForDisplay(worktreePath: string): string {

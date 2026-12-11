@@ -24,7 +24,12 @@ import {
   useProjects,
   useVisibleThreadShells,
 } from "../../state/entities";
-import { useDebouncedValue, usePaginatedBranches, useThreadSearch } from "../../state/queries";
+import {
+  useBranches,
+  useDebouncedValue,
+  usePaginatedBranches,
+  useThreadSearch,
+} from "../../state/queries";
 import { BranchPickerScreen } from "../threads/NewTaskContextPickerScreens";
 import { ThreadSettingsPickerScreen } from "../threads/ThreadSettingsSheet";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -147,6 +152,16 @@ export function ScheduledTaskBranchPickerRouteScreen() {
     environmentId: editor?.environmentId ?? null,
     cwd: project?.workspaceRoot ?? null,
     query: debouncedQuery,
+    groupSubagentWorktrees: true,
+  });
+  const needsDefaultBaseLookup =
+    !trimAsciiWhitespace(editor?.draft.baseRef ?? "") &&
+    debouncedQuery.trim().length === 0 &&
+    (branches.data?.subagentWorktreeCount ?? 0) > 0 &&
+    !branches.refs.some((ref) => ref.isDefault);
+  const defaultBaseRefs = useBranches({
+    environmentId: editor?.environmentId ?? null,
+    cwd: needsDefaultBaseLookup ? (project?.workspaceRoot ?? null) : null,
   });
   const visibleBranches = branches.refs.filter((branch) =>
     refSearchMatches(branch.name, query.trim()),
@@ -159,10 +174,13 @@ export function ScheduledTaskBranchPickerRouteScreen() {
       title={gt`Base branch`}
       project={project}
       branches={visibleBranches}
+      subagentWorktreeCount={branches.data?.subagentWorktreeCount}
       selectedBranchName={
         trimAsciiWhitespace(editor.draft.baseRef) || debouncedQuery.trim() || branches.data === null
           ? editor.draft.baseRef
-          : scheduledTaskWorktreeBaseRef("", branches.refs)
+          : needsDefaultBaseLookup && defaultBaseRefs.data === null
+            ? ""
+            : scheduledTaskWorktreeBaseRef("", defaultBaseRefs.data?.refs ?? branches.refs)
       }
       query={query}
       onQueryChange={setQuery}

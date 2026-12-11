@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 
 /**
  * The record of each task folder. Reads live here so the services that only need to know where a
@@ -20,6 +21,9 @@ export class TaskFolderStore extends Context.Service<
     /** The task folder that is, or contains, `target`. */
     readonly findContaining: (target: string) => Effect.Effect<TaskFolder | null, TaskFolderError>;
     readonly list: Effect.Effect<ReadonlyArray<TaskFolder>, TaskFolderError>;
+    readonly expandWorktreePaths: (
+      projectPaths: ReadonlyArray<string>,
+    ) => Effect.Effect<ReadonlySet<string>, TaskFolderError>;
     readonly put: (taskFolder: TaskFolder) => Effect.Effect<void, TaskFolderError>;
     readonly remove: (root: string) => Effect.Effect<void, TaskFolderError>;
   }
@@ -148,6 +152,23 @@ const make = Effect.gen(function* () {
   return TaskFolderStore.of({
     findContaining,
     list: listRows(undefined).pipe(Effect.mapError(failed)),
+    expandWorktreePaths: Effect.fn("TaskFolderStore.expandWorktreePaths")(function* (projectPaths) {
+      const paths = new Set(projectPaths);
+      if (paths.size === 0) return paths;
+      const projectKeys = new Set(projectPaths.map(normalizeProjectPathForComparison));
+
+      const query = listRows(undefined);
+      const folders = yield* (pendingWrites === 0 ? NodeSqliteClient.readOnly(query) : query).pipe(
+        Effect.mapError(failed),
+      );
+      for (const folder of folders) {
+        if (!projectKeys.has(normalizeProjectPathForComparison(folder.projectPath))) continue;
+        for (const repo of folder.repositories) {
+          paths.add(repo.worktreePath);
+        }
+      }
+      return paths;
+    }),
     put,
     remove: Effect.fn("TaskFolderStore.remove")(function* (root) {
       yield* sql`DELETE FROM task_folders WHERE root = ${root}`.pipe(Effect.mapError(failed));

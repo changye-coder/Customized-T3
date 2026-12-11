@@ -35,6 +35,7 @@ import {
   type VcsInitInput,
   type VcsListRefsInput,
   type VcsListRefsResult,
+  type VcsRef,
   type VcsPullResult,
   type VcsRemoveWorktreeInput,
   type VcsStatusInput,
@@ -53,6 +54,18 @@ import * as CheckoutCloner from "./CheckoutCloner.ts";
 import * as CheckpointCaptureIndex from "./checkpointCaptureIndex.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
+
+export function paginateRefs(
+  refs: ReadonlyArray<VcsRef>,
+  { cursor = 0, limit = 100 }: Pick<VcsListRefsInput, "cursor" | "limit">,
+) {
+  const page = refs.slice(cursor, cursor + limit);
+  return {
+    refs: page,
+    nextCursor: cursor + page.length < refs.length ? cursor + page.length : null,
+    totalCount: refs.length,
+  };
+}
 
 export interface ExecuteGitInput {
   readonly operation: string;
@@ -515,6 +528,9 @@ export class GitVcsDriver extends Context.Service<
     readonly listRefs: (
       input: VcsListRefsInput,
     ) => Effect.Effect<VcsListRefsResult, GitCommandError>;
+    readonly listMatchingRefs: (
+      input: Omit<VcsListRefsInput, "cursor" | "limit" | "groupSubagentWorktrees">,
+    ) => Effect.Effect<Omit<VcsListRefsResult, "nextCursor" | "totalCount">, GitCommandError>;
     readonly pullCurrentBranch: (cwd: string) => Effect.Effect<VcsPullResult, GitCommandError>;
     readonly createWorktree: (
       input: VcsCreateWorktreeInput,

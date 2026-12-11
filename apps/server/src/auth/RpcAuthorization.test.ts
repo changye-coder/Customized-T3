@@ -44,6 +44,36 @@ describe("RPC authorization scopes", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
   });
 
+  it.effect("requires both permissions before deleting thread worktrees", () =>
+    Effect.gen(function* () {
+      const method = ORCHESTRATION_V2_WS_METHODS.deleteThreadWithWorktrees;
+      const group = WsRpcGroup.omit(
+        ...Array.from(WsRpcGroup.requests.keys()).filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
+        ),
+      );
+      const threadId = ThreadId.make("cleanup");
+      const handlers = group.toLayerHandler(method, () =>
+        Effect.succeed({ sequence: 1, threadIds: [threadId], worktrees: [] }),
+      );
+      for (const [scopes, missing] of [
+        [[AuthOrchestrationOperateScope], AuthSourceControlWriteScope],
+        [[AuthSourceControlWriteScope], AuthOrchestrationOperateScope],
+        [[AuthOrchestrationOperateScope, AuthSourceControlWriteScope], null],
+      ] as const) {
+        const client = yield* RpcTest.makeClient(group).pipe(
+          Effect.provide(Layer.merge(handlers, RpcAuthorization.layer(scopes))),
+        );
+        const input = { threadId, commandId: CommandId.make("cleanup"), worktrees: [] };
+        if (missing === null) expect((yield* client[method](input)).sequence).toBe(1);
+        else
+          expect(yield* client[method](input).pipe(Effect.flip)).toMatchObject({
+            requiredPermission: missing,
+          });
+      }
+    }),
+  );
+
   it("keeps webhook delivery logs, which hold request bodies, behind operate scope", () => {
     for (const method of [
       WS_METHODS.scheduledTasksListWebhookDeliveries,

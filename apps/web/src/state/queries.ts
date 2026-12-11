@@ -22,7 +22,11 @@ import {
   trimAsciiWhitespace,
 } from "@t3tools/contracts";
 import { messageSearchTokens } from "@t3tools/shared/paletteSearch";
-import { mergeBranchRefPages, type VcsRefTarget } from "@t3tools/client-runtime/state/vcs";
+import {
+  createBranchRefAtomFamily,
+  mergeBranchRefPages,
+  type VcsRefTarget,
+} from "@t3tools/client-runtime/state/vcs";
 import type {
   EnvironmentId,
   OrchestrationV2GetTurnItemResult,
@@ -227,12 +231,32 @@ export function useThreadSearch(
   };
 }
 
+const branchRefAtom = createBranchRefAtomFamily((target) => vcsEnvironment.listRefs(target));
+
+export function useBranchRef(
+  environmentId: EnvironmentId | null,
+  cwd: string | null,
+  refName: string | null,
+) {
+  return useAtomValue(
+    branchRefAtom(
+      environmentId && cwd && refName ? JSON.stringify([environmentId, cwd, refName]) : null,
+    ),
+  );
+}
+
 function vcsRefPageAtom(targetKey: string, cursor: number | undefined) {
-  const [environmentId, cwd, query] = JSON.parse(targetKey) as [EnvironmentId, string, string];
+  const [environmentId, cwd, query, groupSubagentWorktrees] = JSON.parse(targetKey) as [
+    EnvironmentId,
+    string,
+    string,
+    boolean,
+  ];
   return vcsEnvironment.listRefs({
     environmentId,
     input: {
       cwd,
+      ...(groupSubagentWorktrees ? { groupSubagentWorktrees: true } : {}),
       ...(query.length > 0 ? { query } : {}),
       ...(cursor === undefined ? {} : { cursor }),
       limit: VCS_REF_LIST_LIMIT,
@@ -252,7 +276,10 @@ const vcsRefPagesAtom = Atom.family((pagesKey: string) => {
   );
 });
 
-export function usePaginatedBranches(target: VcsRefTarget, resolve: MessageResolver = m) {
+export function usePaginatedBranches(
+  target: VcsRefTarget & { readonly groupSubagentWorktrees?: boolean },
+  resolve: MessageResolver = m,
+) {
   // Leave unkeyed; mismatches already reset cursors, and a seeded key would break caching across the hook.
   const [pagination, setPagination] = useState<{
     readonly targetKey: string | null;
@@ -261,10 +288,12 @@ export function usePaginatedBranches(target: VcsRefTarget, resolve: MessageResol
     targetKey: null,
     cursors: INITIAL_BRANCH_CURSORS,
   });
-  const { environmentId, cwd } = target;
+  const { environmentId, cwd, groupSubagentWorktrees = false } = target;
   const query = trimAsciiWhitespace(target.query ?? "");
   const targetKey =
-    environmentId !== null && cwd !== null ? JSON.stringify([environmentId, cwd, query]) : null;
+    environmentId !== null && cwd !== null
+      ? JSON.stringify([environmentId, cwd, query, groupSubagentWorktrees])
+      : null;
   const cursors = pagination.targetKey === targetKey ? pagination.cursors : INITIAL_BRANCH_CURSORS;
   const pagesKey = targetKey === null ? null : JSON.stringify([targetKey, cursors]);
   const results = useAtomValue(
@@ -285,12 +314,16 @@ export function usePaginatedBranches(target: VcsRefTarget, resolve: MessageResol
           hasPrimaryRemote: first.hasPrimaryRemote,
           nextCursor: last.nextCursor,
           totalCount: Math.max(...values.map((value) => value.totalCount)),
+          ...(first.subagentWorktreeCount === undefined
+            ? {}
+            : { subagentWorktreeCount: first.subagentWorktreeCount }),
         };
   const failed = results.find((result) => result._tag === "Failure");
   const isPending = results.some((result) => result.waiting);
   const isLoadingFirstPage = data === null && isPending && failed === undefined;
   // A new search keeps showing the last refs from the same checkout until its first page arrives.
-  const sourceKey = targetKey === null ? null : JSON.stringify([environmentId, cwd]);
+  const sourceKey =
+    targetKey === null ? null : JSON.stringify([environmentId, cwd, groupSubagentWorktrees]);
   const [settled, setSettled] = useState<{
     readonly sourceKey: string;
     readonly results: typeof results;

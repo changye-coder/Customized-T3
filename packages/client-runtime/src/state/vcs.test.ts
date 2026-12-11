@@ -37,7 +37,12 @@ import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import { createGitEnvironmentAtoms } from "./git.ts";
 
-import { createVcsEnvironmentAtoms, makeCachedVcsRefsChanges, resolveQuickAction } from "./vcs.ts";
+import {
+  createBranchRefAtomFamily,
+  createVcsEnvironmentAtoms,
+  makeCachedVcsRefsChanges,
+  resolveQuickAction,
+} from "./vcs.ts";
 import { invalidateVcsRefs, vcsRefsCacheStateAtom } from "./vcsRefInvalidation.ts";
 
 const TARGET = new PrimaryConnectionTarget({
@@ -82,6 +87,46 @@ const LIVE_REFS: VcsListRefsResult = {
     },
   ],
 };
+
+it("finds an exact selected branch behind other substring matches", () => {
+  const selected = {
+    name: "release",
+    current: true,
+    isDefault: false,
+    worktreePath: "/worktrees/release",
+    subagentWorktree: true as const,
+  };
+  const lookupPage = Atom.make<AsyncResult.AsyncResult<VcsListRefsResult>>(
+    AsyncResult.initial(true),
+  );
+  const listRefs = vi.fn(({ input }: { input: VcsListRefsInput }) =>
+    input.cursor === 1
+      ? lookupPage
+      : Atom.make(
+          AsyncResult.success({
+            ...LIVE_REFS,
+            refs: [{ ...selected, name: "release/notes", worktreePath: null }],
+            nextCursor: 1,
+            totalCount: 2,
+            subagentWorktreeCount: 1,
+          }),
+        ),
+  );
+  const family = createBranchRefAtomFamily(listRefs);
+  const selectedRef = family(JSON.stringify([TARGET.environmentId, "/repo", selected.name]));
+  const registry = AtomRegistry.make();
+  try {
+    expect(registry.get(selectedRef)).toBeNull();
+    expect(listRefs).toHaveBeenCalledWith({
+      environmentId: TARGET.environmentId,
+      input: { cwd: "/repo", query: selected.name, groupSubagentWorktrees: true, cursor: 1 },
+    });
+    registry.set(lookupPage, AsyncResult.success({ ...LIVE_REFS, refs: [selected] }));
+    expect(registry.get(selectedRef)).toEqual(selected);
+  } finally {
+    registry.dispose();
+  }
+});
 
 function session(client: WsRpcProtocolClient): RpcSession {
   return {

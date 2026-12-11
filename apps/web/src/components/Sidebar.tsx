@@ -1,3 +1,5 @@
+import { worktreeDeletionList } from "@t3tools/client-runtime/operations";
+import { automaticWorktreeDeletionMessage } from "../worktreeCleanup";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { m } from "../i18n/messages";
@@ -959,6 +961,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     markThreadUnread,
     archiveThread,
     deleteThread,
+    confirmAndDeleteThread,
+    previewThreadDeletion,
   } = useThreadActions();
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
@@ -2924,7 +2928,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return;
       }
       if (clicked.value !== "delete") return;
-      if (confirmThreadDelete) {
+      if (!checkThreadOperations(actionTargets)) return;
+      const previews = new Map(
+        await Promise.all(
+          actionTargets.map(async (thread) => {
+            const ref = scopeThreadRef(thread.environmentId, thread.id);
+            return [scopedThreadKey(ref), await previewThreadDeletion(ref)] as const;
+          }),
+        ),
+      );
+      const automatic = [...previews.values()].flatMap((items) =>
+        items.filter((item) => item.automatic),
+      );
+      if (confirmThreadDelete || automatic.length > 0) {
         const confirmed = await settlePromise(() =>
           api.dialogs.confirm(
             [
@@ -2936,21 +2952,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 },
               )}`,
               gt`This permanently clears conversation history for these threads.`,
+              ...(automatic.length === 0 ? [] : ["", automaticWorktreeDeletionMessage(automatic)]),
             ].join("\n"),
             { variant: "destructive" },
           ),
         );
         if (confirmed._tag === "Failure" || !confirmed.value) return;
       }
-      if (
-        !checkThreadOperations(
-          threadKeys.flatMap((threadKey) => {
-            const thread = threadByKeyRef.current.get(threadKey);
-            return thread ? [thread] : [];
-          }),
-        )
-      )
-        return;
+      const optional = automatic.length === 0 ? [...previews.values()].flat() : [];
+      const includeOptional =
+        optional.length > 0
+          ? await settlePromise(() =>
+              api.dialogs.confirm(
+                [
+                  m(msg("Also remove these worktrees and eligible temporary branches?")),
+                  worktreeDeletionList(optional),
+                ].join("\n"),
+                { variant: "destructive" },
+              ),
+            )
+          : null;
+      if (includeOptional?._tag === "Failure") return;
       const { deletedThreadKeys, firstFailure } = await deleteSelectedThreadEntries({
         entries: threadKeys.map((threadKey) => ({ threadKey })),
         delete: async ({ threadKey }, deletedThreadKeys) => {
@@ -2958,6 +2980,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           if (!thread) return null;
           return deleteThread(scopeThreadRef(thread.environmentId, thread.id), {
             deletedThreadKeys,
+            worktrees: (previews.get(threadKey) ?? []).filter(
+              (candidate) => candidate.automatic || includeOptional?.value === true,
+            ),
           });
         },
       });
@@ -3346,19 +3371,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           }
           case "delete": {
-            if (confirmThreadDelete) {
-              const confirmed = await settlePromise(() =>
-                api.dialogs.confirm(
-                  [
-                    gt`Delete thread "${{ title: thread.title }}"?`,
-                    gt`This permanently clears conversation history for this thread.`,
-                  ].join("\n"),
-                  { variant: "destructive" },
-                ),
-              );
-              if (confirmed._tag === "Failure" || !confirmed.value) return;
-            }
-            const result = await deleteThread(threadRef);
+            const result = await confirmAndDeleteThread(threadRef, thread.title);
             if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
               const error = squashAtomCommandFailure(result);
               toastManager.add(

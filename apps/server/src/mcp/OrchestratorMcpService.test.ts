@@ -28,6 +28,7 @@ import {
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
   type ServerProvider,
+  type WorktreeReclamationOutcome,
 } from "@t3tools/contracts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
@@ -66,6 +67,7 @@ import * as ServerConfig from "../config.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadWorktreeCleanup from "../orchestration-v2/ThreadWorktreeCleanup.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { buildUnavailableProviderSnapshot } from "../provider/unavailableProviderSnapshot.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -262,6 +264,146 @@ describe("OrchestratorMcpService", () => {
         assert.include(missing.message, "No delegated task with id node:mcp-ack-missing");
         assert.include(missing.message, `${taskId} (Merge)`);
       }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
+    }),
+  );
+
+  it.effect("cleans a delegated task's worktree for its caller and reports each refusal", () =>
+    Effect.gen(function* () {
+      const parentThreadId = ThreadId.make("thread:mcp-cleanup-parent");
+      const taskId = NodeId.make("node:mcp-cleanup-task");
+      const requests: Array<{
+        readonly parentThreadId: ThreadId;
+        readonly taskId: NodeId;
+        readonly deleteBranch?: boolean;
+      }> = [];
+      const outcomes = new Map<string, WorktreeReclamationOutcome>([
+        [
+          "removed",
+          {
+            path: "/worktrees/removed",
+            status: "removed",
+            branches: [{ repository: "/repo", branch: "j3/removed", status: "removed" }],
+          },
+        ],
+        [
+          "kept",
+          {
+            path: "/worktrees/kept",
+            status: "removed",
+            branches: [
+              {
+                repository: "/repo",
+                branch: "j3/kept",
+                status: "retained",
+                reason: "branch_requested",
+              },
+            ],
+          },
+        ],
+        ["gone", { path: "/worktrees/gone", status: "already_removed", branches: [] }],
+      ]);
+      let refusal: ThreadWorktreeCleanup.ThreadWorktreeCleanupError["reason"] | null = null;
+      let current = "removed";
+      const cleanup = Layer.succeed(
+        ThreadWorktreeCleanup.ThreadWorktreeCleanup,
+        ThreadWorktreeCleanup.ThreadWorktreeCleanup.of({
+          preview: () => Effect.die("unused"),
+          deleteThread: () => Effect.die("unused"),
+          cleanTask: (input) =>
+            Effect.suspend(() => {
+              requests.push(input);
+              return refusal === null
+                ? Effect.succeed(outcomes.get(current)!)
+                : Effect.fail(
+                    new ThreadWorktreeCleanup.ThreadWorktreeCleanupError({ reason: refusal }),
+                  );
+            }),
+        }),
+      );
+      const scope: McpInvocationScope = {
+        environmentId: EnvironmentId.make("environment:mcp-cleanup"),
+        requestNamespace: "provider-session:mcp-cleanup",
+        thread: {
+          threadId: parentThreadId,
+          providerSessionId: "provider-session:mcp-cleanup",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      };
+      const layerDependencies = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+        ServerSettings.layerTest(),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+        Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
+          list: () => Effect.succeed([]),
+        }),
+        Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+      );
+
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const removed = yield* service.cleanupTask(scope, { taskId });
+        assert.equal(removed.taskId, taskId);
+        assert.equal(removed.worktree.status, "removed");
+        assert.equal(removed.worktree.branches[0]?.status, "removed");
+        assert.include(removed.note, "transcript remains readable");
+
+        current = "kept";
+        const kept = yield* service.cleanupTask(scope, { taskId, deleteBranch: false });
+        assert.equal(kept.worktree.branches[0]?.reason, "branch_requested");
+
+        current = "gone";
+        assert.equal(
+          (yield* service.cleanupTask(scope, { taskId })).worktree.status,
+          "already_removed",
+        );
+
+        // The caller's own thread scopes the lookup, so a task of another parent never matches.
+        assert.deepEqual(requests, [
+          { taskId, parentThreadId },
+          { taskId, parentThreadId, deleteBranch: false },
+          { taskId, parentThreadId },
+        ]);
+
+        const codes = new Map<string, string>();
+        for (const reason of [
+          "task_not_found",
+          "task_busy",
+          "workspace_not_owned",
+          "operation_failed",
+        ] as const) {
+          refusal = reason;
+          codes.set(reason, (yield* service.cleanupTask(scope, { taskId }).pipe(Effect.flip)).code);
+        }
+        assert.deepEqual(Object.fromEntries(codes), {
+          task_not_found: "task_not_found",
+          task_busy: "invalid_request",
+          workspace_not_owned: "invalid_request",
+          operation_failed: "orchestration_error",
+        });
+
+        const noCapability = yield* service
+          .cleanupTask({ ...scope, capabilities: new Set() }, { taskId })
+          .pipe(Effect.flip);
+        assert.equal(noCapability.code, "capability_denied");
+      }).pipe(
+        Effect.provide(
+          Layer.merge(layerOrchestratorService.pipe(Layer.provide(layerDependencies)), cleanup),
+        ),
+      );
+
+      const unavailable = yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        return yield* service.cleanupTask(scope, { taskId }).pipe(Effect.flip);
+      }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
+      assert.equal(unavailable.code, "orchestration_error");
     }),
   );
 

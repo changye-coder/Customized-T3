@@ -205,7 +205,6 @@ const STATUS_UPSTREAM_REFRESH_ENV = Object.freeze({
   SSH_ASKPASS_REQUIRE: "never",
 } satisfies NodeJS.ProcessEnv);
 const DEFAULT_BASE_BRANCH_CANDIDATES = ["main", "master"] as const;
-const GIT_LIST_BRANCHES_DEFAULT_LIMIT = 100;
 const NON_REPOSITORY_STATUS_DETAILS = Object.freeze<GitVcsDriver.GitStatusDetails>({
   isRepo: false,
   hasOriginRemote: false,
@@ -436,28 +435,6 @@ function filterBranchesForListQuery(
   }
 
   return refs.filter((refName) => refSearchMatches(refName.name, query));
-}
-
-function paginateBranches(input: {
-  refs: ReadonlyArray<VcsRef>;
-  cursor?: number | undefined;
-  limit?: number | undefined;
-}): {
-  refs: ReadonlyArray<VcsRef>;
-  nextCursor: number | null;
-  totalCount: number;
-} {
-  const cursor = input.cursor ?? 0;
-  const limit = input.limit ?? GIT_LIST_BRANCHES_DEFAULT_LIMIT;
-  const totalCount = input.refs.length;
-  const refs = input.refs.slice(cursor, cursor + limit);
-  const nextCursor = cursor + refs.length < totalCount ? cursor + refs.length : null;
-
-  return {
-    refs,
-    nextCursor,
-    totalCount,
-  };
 }
 
 function parseWorktreeBranchPaths(stdout: string): ReadonlyMap<string, string> {
@@ -8314,125 +8291,122 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     { capacity: REPOSITORY_PATHS_CACHE_CAPACITY, timeToLive: () => Duration.zero },
   );
 
-  const listRefs: GitVcsDriver.GitVcsDriver["Service"]["listRefs"] = Effect.fn("listRefs")(
-    function* (input) {
-      const repositoryPaths = yield* resolveRepositoryPaths(input.cwd, input.refresh === true).pipe(
-        Effect.catchTags({
-          GitCommandError: (error) =>
-            isMissingGitCwdError(error) ? Effect.succeed(null) : Effect.fail(error),
-        }),
-      );
-      if (repositoryPaths === null) {
-        return {
-          refs: [],
-          isRepo: false,
-          hasPrimaryRemote: false,
-          nextCursor: null,
-          totalCount: 0,
-        };
-      }
-
-      // Both caches outlive a checkout made outside T3 Code, so this checkout's branch is read
-      // on every call and replaces whatever the cached snapshot claims for it.
-      const [snapshot, currentBranch] = yield* Effect.all(
-        [
-          resolveListRefsSnapshot(repositoryPaths.gitCommonDir, input.refresh === true),
-          Cache.get(listRefsCurrentBranchCache, normalizeRepositoryPathsCacheKey(input.cwd)).pipe(
-            Effect.orElseSucceed(() => null),
-          ),
-        ],
-        { concurrency: 2 },
-      );
-      const { worktreeRoot } = repositoryPaths;
-      // The snapshot misses a branch created outside T3 Code until it refreshes. An unborn HEAD
-      // names a branch with no ref yet, so the ref must exist before it is listed.
-      const currentBranchUnlisted =
-        currentBranch !== null && !snapshot.localBranches.some((ref) => ref.name === currentBranch);
-      const unlistedCurrentBranch: ReadonlyArray<VcsRef> =
-        currentBranchUnlisted &&
-        (yield* branchExists(input.cwd, currentBranch).pipe(Effect.orElseSucceed(() => false)))
-          ? [
-              {
-                name: currentBranch,
-                current: true,
-                isRemote: false,
-                isDefault: currentBranch === snapshot.defaultBranch,
-                worktreePath: worktreeRoot,
-              },
-            ]
-          : [];
-      // A refresh coalesces into a snapshot that still misses a branch created outside T3 Code
-      // without a checkout, so a refreshed query reads its exact name from Git.
-      const queriedName = input.refresh === true ? input.query : undefined;
-      const unlistedQueriedBranch: ReadonlyArray<VcsRef> =
-        queriedName !== undefined &&
-        queriedName !== currentBranch &&
-        !snapshot.localBranches.some((ref) => ref.name === queriedName) &&
-        (yield* branchExists(input.cwd, queriedName).pipe(Effect.orElseSucceed(() => false)))
-          ? [
-              {
-                name: queriedName,
-                current: false,
-                isRemote: false,
-                isDefault: queriedName === snapshot.defaultBranch,
-                worktreePath: null,
-              },
-            ]
-          : [];
-      const listedBranches = snapshot.localBranches.map((ref) => {
-        const current = ref.name === currentBranch;
-        return {
-          ...ref,
-          worktreePath:
-            worktreeRoot === null
-              ? ref.worktreePath
-              : current
-                ? worktreeRoot
-                : ref.worktreePath === worktreeRoot
-                  ? null
-                  : ref.worktreePath,
-          current,
-        };
-      });
-      const localBranches = [...unlistedCurrentBranch, ...unlistedQueriedBranch, ...listedBranches];
-      const localNames = new Set(localBranches.map((ref) => ref.name));
-      // A mixed list follows checkout's precedence for ambiguous short names.
-      const remoteBranches =
-        input.includeMatchingRemoteRefs || input.refKind === "remote"
-          ? snapshot.remoteBranches
-          : snapshot.remoteBranches.filter((ref) => !localNames.has(ref.name));
-      const combinedBranches = input.includeMatchingRemoteRefs
-        ? [...localBranches, ...remoteBranches]
-        : dedupeRemoteBranchesWithLocalMatches([...localBranches, ...remoteBranches]);
-      const allBranches = combinedBranches.toSorted((left, right) => {
-        const leftPriority = left.current ? 0 : left.isDefault ? 1 : 2;
-        const rightPriority = right.current ? 0 : right.isDefault ? 1 : 2;
-        return leftPriority - rightPriority;
-      });
-      const branchesForKind =
-        input.refKind === "local"
-          ? allBranches.filter((ref) => !ref.isRemote)
-          : input.refKind === "remote"
-            ? allBranches.filter((ref) => ref.isRemote)
-            : allBranches;
-      const refs = paginateBranches({
-        refs: filterBranchesForListQuery(branchesForKind, input.query),
-        cursor: input.cursor,
-        limit: input.limit,
-      });
-
+  const listMatchingRefs: GitVcsDriver.GitVcsDriver["Service"]["listMatchingRefs"] = Effect.fn(
+    "GitVcsDriver.listMatchingRefs",
+  )(function* (input) {
+    const repositoryPaths = yield* resolveRepositoryPaths(input.cwd, input.refresh === true).pipe(
+      Effect.catchTags({
+        GitCommandError: (error) =>
+          isMissingGitCwdError(error) ? Effect.succeed(null) : Effect.fail(error),
+      }),
+    );
+    if (repositoryPaths === null) {
       return {
-        ...(repositoryPaths.isAtRepositoryRoot === undefined
-          ? {}
-          : { isAtRepositoryRoot: repositoryPaths.isAtRepositoryRoot }),
-        refs: [...refs.refs],
-        isRepo: true,
-        hasPrimaryRemote: snapshot.hasPrimaryRemote,
-        nextCursor: refs.nextCursor,
-        totalCount: refs.totalCount,
+        refs: [],
+        isRepo: false,
+        hasPrimaryRemote: false,
       };
-    },
-  );
+    }
+
+    // Both caches outlive a checkout made outside T3 Code, so this checkout's branch is read
+    // on every call and replaces whatever the cached snapshot claims for it.
+    const [snapshot, currentBranch] = yield* Effect.all(
+      [
+        resolveListRefsSnapshot(repositoryPaths.gitCommonDir, input.refresh === true),
+        Cache.get(listRefsCurrentBranchCache, normalizeRepositoryPathsCacheKey(input.cwd)).pipe(
+          Effect.orElseSucceed(() => null),
+        ),
+      ],
+      { concurrency: 2 },
+    );
+    const { worktreeRoot } = repositoryPaths;
+    // The snapshot misses a branch created outside T3 Code until it refreshes. An unborn HEAD
+    // names a branch with no ref yet, so the ref must exist before it is listed.
+    const currentBranchUnlisted =
+      currentBranch !== null && !snapshot.localBranches.some((ref) => ref.name === currentBranch);
+    const unlistedCurrentBranch: ReadonlyArray<VcsRef> =
+      currentBranchUnlisted &&
+      (yield* branchExists(input.cwd, currentBranch).pipe(Effect.orElseSucceed(() => false)))
+        ? [
+            {
+              name: currentBranch,
+              current: true,
+              isRemote: false,
+              isDefault: currentBranch === snapshot.defaultBranch,
+              worktreePath: worktreeRoot,
+            },
+          ]
+        : [];
+    // A refresh coalesces into a snapshot that still misses a branch created outside T3 Code
+    // without a checkout, so a refreshed query reads its exact name from Git.
+    const queriedName = input.refresh === true ? input.query : undefined;
+    const unlistedQueriedBranch: ReadonlyArray<VcsRef> =
+      queriedName !== undefined &&
+      queriedName !== currentBranch &&
+      !snapshot.localBranches.some((ref) => ref.name === queriedName) &&
+      (yield* branchExists(input.cwd, queriedName).pipe(Effect.orElseSucceed(() => false)))
+        ? [
+            {
+              name: queriedName,
+              current: false,
+              isRemote: false,
+              isDefault: queriedName === snapshot.defaultBranch,
+              worktreePath: null,
+            },
+          ]
+        : [];
+    const listedBranches = snapshot.localBranches.map((ref) => {
+      const current = ref.name === currentBranch;
+      return {
+        ...ref,
+        worktreePath:
+          worktreeRoot === null
+            ? ref.worktreePath
+            : current
+              ? worktreeRoot
+              : ref.worktreePath === worktreeRoot
+                ? null
+                : ref.worktreePath,
+        current,
+      };
+    });
+    const localBranches = [...unlistedCurrentBranch, ...unlistedQueriedBranch, ...listedBranches];
+    const localNames = new Set(localBranches.map((ref) => ref.name));
+    // A mixed list follows checkout's precedence for ambiguous short names.
+    const remoteBranches =
+      input.includeMatchingRemoteRefs || input.refKind === "remote"
+        ? snapshot.remoteBranches
+        : snapshot.remoteBranches.filter((ref) => !localNames.has(ref.name));
+    const combinedBranches = input.includeMatchingRemoteRefs
+      ? [...localBranches, ...remoteBranches]
+      : dedupeRemoteBranchesWithLocalMatches([...localBranches, ...remoteBranches]);
+    const allBranches = combinedBranches.toSorted((left, right) => {
+      const leftPriority = left.current ? 0 : left.isDefault ? 1 : 2;
+      const rightPriority = right.current ? 0 : right.isDefault ? 1 : 2;
+      return leftPriority - rightPriority;
+    });
+    const branchesForKind =
+      input.refKind === "local"
+        ? allBranches.filter((ref) => !ref.isRemote)
+        : input.refKind === "remote"
+          ? allBranches.filter((ref) => ref.isRemote)
+          : allBranches;
+    return {
+      ...(repositoryPaths.isAtRepositoryRoot === undefined
+        ? {}
+        : { isAtRepositoryRoot: repositoryPaths.isAtRepositoryRoot }),
+      refs: filterBranchesForListQuery(branchesForKind, input.query),
+      isRepo: true,
+      hasPrimaryRemote: snapshot.hasPrimaryRemote,
+    };
+  });
+
+  const listRefs: GitVcsDriver.GitVcsDriver["Service"]["listRefs"] = Effect.fn(
+    "GitVcsDriver.listRefs",
+  )(function* (input) {
+    const result = yield* listMatchingRefs(input);
+    return { ...result, ...GitVcsDriver.paginateRefs(result.refs, input) };
+  });
 
   // A new worktree has no files yet, so t3.json and its pattern file come from the ref itself.
   const readWorktreeSparsePatterns = Effect.fn("readWorktreeSparsePatterns")(function* (
@@ -10165,6 +10139,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     readBranchBase,
     resolveBranchName,
     listRefs,
+    listMatchingRefs,
     createWorktree: Effect.fnUntraced(function* (input, options) {
       // Share a successful common-dir lookup across naming, unlock, and invalidation; retry null/errors.
       let cachedCommonDir: string | null = null;

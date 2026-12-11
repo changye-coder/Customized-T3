@@ -1035,6 +1035,7 @@
   "15fbf832826c8bb5": ["Zu ", ["mode"], " wechseln"],
   "1606ea78606fccb5": "Nie",
   "1650099f658e2d29": "Auf Pull Request antworten",
+  "16503ca348adc51d": "Diese Worktrees und berechtigte temporäre Branches werden ebenfalls entfernt:",
   "1650e6f8bef29cb7": [["count"], " Bild-URLs kopieren"],
   "1651b2b4470b3502": "Wird vorgelesen",
   "16527af12fd41976": "bottom tabs",
@@ -6072,6 +6073,7 @@
     ]
   ],
   "730db67b8fa5c1ac": [["label"], " · nicht verfügbar"],
+  "731404fbfd290c26": "Versucht, den Worktree der delegierten Aufgabe aufzuräumen",
   "731eb6db78ec1eeb": "Jede Anfrage ausführen",
   "732147fca729ea83": "Aufgabe erstellen",
   "732a89aba392f0e2": "Das Relay hat unerwartete Berechtigungen für das DPoP-Zugriffstoken gewährt.",
@@ -6686,6 +6688,7 @@
   "7d0b5223ec4c79e0": "Verbinde dich erneut, um diesen Branch zu löschen.",
   "7d35634b7d263808": "Dieser Thread hat keine fertigen Diffs der Runden und der Worktree-Diff ist leer.",
   "7d57a302bcf7ca5d": "Wird gewechselt…",
+  "7d58e5f634b25c81": "Worktree einer delegierten Aufgabe aufräumen",
   "7d58eea9b7b3617b": "Die Umgebungsdaten konnten nicht synchronisiert werden.",
   "7d74a624fd65f8a2": "Lange drücken zum Kopieren.",
   "7d81dfc4935197f7": "Auf Änderungen beobachten",
@@ -9793,6 +9796,7 @@
       }
     ]
   ],
+  "b051913a8780f73b": "Worktree der delegierten Aufgabe aufgeräumt",
   "b06180a9433ec7bc": "Benachrichtigungen nicht verfügbar",
   "b069ded57ef01684": "Die Onboarding-Texte prüfen",
   "b081c01918943e5b": "PR-Link konnte nicht kopiert werden",
@@ -9808,6 +9812,7 @@
       }
     ]
   ],
+  "b09a0395c315a990": "Mit Worktrees löschen",
   "b09ad1ea73a1d76c": "Neueste",
   "b0a1dc7cdfcb3222": "Die Anhangsunterstützung des Servers wird noch geladen.",
   "b0a2aea74890dbd9": "Umgebung nicht verfügbar",
@@ -11244,6 +11249,7 @@
   "cdb305d7c5065a39": "Thread",
   "cdc0f1dd80a50702": "Ungelöst",
   "cddc988a3dec56bf": "Verwendet den neuesten Commit des verfolgten Remote-Branches des Basis-Branches, auch wenn der Name abweicht. Andernfalls den gleichnamigen Branch auf origin. Fehlt dieser Remote-Branch, wird dein lokaler Branch verwendet.",
+  "cde9c8727d3b0cd5": "Nur Threads löschen",
   "ce1b5bbd4fb7b003": "Reviews",
   "ce2136b36f87b655": "Verbinde diese Umgebung, um ihre Einstellungen zu ändern.",
   "ce252445ae0cc578": "Nutzung ist aktuell",
@@ -11408,6 +11414,7 @@
   ],
   "cfda2965d282afc2": ["Branch: ", ["branch"]],
   "cfe4a7be59986805": ["Halt ", ["position"], ": ", ["title"]],
+  "cff331f2d4f6354c": "Thread gelöscht. Einige Worktrees oder Branches wurden behalten.",
   "d0014927278c92ef": "Quelle",
   "d01cbbcbbb3545c6": "Nach oben",
   "d026e4c5624bd14c": [["title"], " anheften"],
@@ -11597,6 +11604,7 @@
   "d37430d49c7b81e2": "Zugewiesene Personen",
   "d374555bd90eaa78": "Klonen wird gestartet…",
   "d3763974939986f2": "prozent",
+  "d376630fb180534d": "Diese Worktrees und berechtigte temporäre Branches ebenfalls entfernen?",
   "d38572763ff761a9": "Geräte-Viewer wurde unerwartet beendet.",
   "d386d27d93fd803a": [["environment"], " anheften"],
   "d39f4427827563b3": "Mehr laden",
@@ -12254,6 +12262,7 @@
   ],
   "dda0b75fc5854fda": "Löschen",
   "dda9fdfd76d93cca": ["Läuft seit ", ["elapsed"], " s"],
+  "ddb06d5333c88a79": ["Worktrees von Subagenten (", ["count"], ")"],
   "ddb7e6f8ce99e657": "Nur wer auf diesem Rechner Agenten ausführen kann, kann den Bericht senden oder ablehnen.",
   "ddc0929c7efc970d": "Runde neu starten",
   "de082c52595ec918": "tabs ausblenden",

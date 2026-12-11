@@ -73,6 +73,17 @@ it("advertises only string enum values, which Gemini requires", () => {
   expect(enumValues.filter((value) => typeof value !== "string")).toEqual([]);
 });
 
+it("advertises cleanup with a required task ID and optional branch control", () => {
+  expect(advertisedJsonSchema(OrchestratorToolkit.tools.task_cleanup)).toEqual({
+    type: "object",
+    properties: {
+      taskId: { type: "string" },
+      deleteBranch: { type: "boolean" },
+    },
+    required: ["taskId"],
+  });
+});
+
 it("advertises bounded question and option lists with plain object items", () => {
   expect(advertisedJsonSchema(OrchestratorToolkit.tools.t3_ask_user)).toMatchObject({
     type: "object",

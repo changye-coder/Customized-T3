@@ -7,9 +7,10 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { GitBranchesSheet } from "./GitBranchesSheet";
 
-type PressProps = { label: string; disabled?: boolean; onPress: () => void };
+type PressProps = { label: string; disabled?: boolean; onPress: () => void; expanded?: boolean };
 const harness = vi.hoisted(() => ({
   cwd: "",
+  currentBranch: null as string | null,
   rows: new Map<string, PressProps>(),
   buttons: new Map<string, PressProps>(),
   checkouts: [] as string[],
@@ -35,6 +36,8 @@ vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ goBack: () => {}, isFocused: () => true }),
 }));
 vi.mock("../../../components/ui/SheetHeader", () => ({ SheetHeader: () => null }));
+vi.mock("../../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+vi.mock("../../../components/ui/AppText", () => ({ AppText: () => null }));
 vi.mock("../../../components/ui/FitSheet", () => ({
   FitSheet: ({ children }: { children: ReactNode }) => children,
 }));
@@ -43,14 +46,28 @@ vi.mock("../../../components/ui/FormSection", () => ({
   FormField: () => null,
 }));
 vi.mock("../../../components/ui/ListSection", () => ({
-  ListSection: (props: { children: ReactNode; footer?: string }) => {
-    harness.footer = props.footer;
+  ListSection: (props: { children: ReactNode; title?: string; footer?: string }) => {
+    if (props.title !== undefined) harness.footer = props.footer;
     return props.children;
   },
 }));
 vi.mock("../../../components/ui/ListChoiceRow", () => ({
   ListChoiceRow: (props: PressProps) => {
     useMounted(harness.rows, props);
+    return null;
+  },
+}));
+vi.mock("../../../components/ui/RowPressable", () => ({
+  RowPressable: (props: {
+    accessibilityLabel: string;
+    accessibilityState: { expanded: boolean };
+    onPress: () => void;
+  }) => {
+    useMounted(harness.buttons, {
+      label: props.accessibilityLabel,
+      expanded: props.accessibilityState.expanded,
+      onPress: props.onPress,
+    });
     return null;
   },
 }));
@@ -61,7 +78,9 @@ vi.mock("./gitSheetComponents", () => ({
   },
 }));
 vi.mock("../../../state/use-thread-selection", () => ({
-  useThreadSelection: () => ({ selectedThread: { environmentId: "environment-1", branch: null } }),
+  useThreadSelection: () => ({
+    selectedThread: { environmentId: "environment-1", branch: harness.currentBranch },
+  }),
 }));
 vi.mock("../../../state/use-selected-thread-worktree", () => ({
   useSelectedThreadWorktree: () => ({ selectedThreadCwd: harness.cwd }),
@@ -121,15 +140,27 @@ const remoteRefs: VcsRef[] = Array.from({ length: 50 }, (_, index) => ({
   isRemote: true,
   worktreePath: null,
 }));
+const subagentName = "subagent/verification";
 
 // Pages refs the way the server's listRefs does: filtered by refKind, then sliced by cursor.
 function listRefsPage(input: VcsListRefsInput): VcsListRefsResult {
-  const refs =
+  const candidates =
     input.refKind === "local"
       ? localRefs
       : input.refKind === "remote"
         ? remoteRefs
         : [...localRefs, ...remoteRefs];
+  const subagent: VcsRef = {
+    name: subagentName,
+    current: harness.currentBranch === subagentName,
+    isDefault: false,
+    worktreePath: harness.currentBranch === subagentName ? harness.cwd : "/worktrees/verification",
+    subagentWorktree: true,
+  };
+  const refs = [
+    ...candidates,
+    ...(input.groupSubagentWorktrees && input.refKind !== "remote" ? [subagent] : []),
+  ].filter((branch) => input.query === undefined || branch.name.includes(input.query));
   const start = input.cursor ?? 0;
   const end = start + (input.limit ?? refs.length);
   return {
@@ -138,6 +169,9 @@ function listRefsPage(input: VcsListRefsInput): VcsListRefsResult {
     hasPrimaryRemote: true,
     nextCursor: end < refs.length ? end : null,
     totalCount: refs.length,
+    ...(input.groupSubagentWorktrees
+      ? { subagentWorktreeCount: refs.filter((ref) => ref.subagentWorktree).length }
+      : {}),
   };
 }
 
@@ -146,8 +180,9 @@ function answer(input: VcsListRefsInput) {
   return AsyncResult.success(listRefsPage(input), { waiting: true });
 }
 
-function setup() {
+function setup(currentBranch: string | null = null) {
   harness.cwd = "/repo";
+  harness.currentBranch = currentBranch;
   harness.pages.clear();
   harness.rows.clear();
   harness.buttons.clear();
@@ -180,6 +215,9 @@ function setup() {
 
 it("reaches local branches past the first page and checks them out", async () => {
   using screen = setup();
+  const disclosure = "Subagent worktrees (1)";
+  expect(harness.buttons.get(disclosure)?.expanded).toBe(false);
+  expect(harness.rows.has(subagentName)).toBe(false);
   expect(harness.rows.size).toBe(100);
   expect(harness.rows.has("feature/branch-100")).toBe(false);
   expect(harness.footer).toBeUndefined();
@@ -200,8 +238,24 @@ it("reaches local branches past the first page and checks them out", async () =>
   );
   screen.render();
   expect(harness.rows.size).toBe(105);
+  expect(harness.rows.has(subagentName)).toBe(false);
+  act(() => harness.buttons.get(disclosure)!.onPress());
+  expect(harness.buttons.get(disclosure)?.expanded).toBe(true);
+  expect(harness.rows.get(subagentName)?.disabled).toBe(true);
   expect([...harness.rows.keys()].some((name) => name.startsWith("origin/"))).toBe(false);
   expect(harness.buttons.has("Load more")).toBe(false);
   await act(async () => harness.rows.get("feature/branch-104")!.onPress());
   expect(harness.checkouts).toEqual(["feature/branch-104"]);
+});
+
+it("auto-expands for the checked-out subagent branch before its page is loaded", () => {
+  using _screen = setup(subagentName);
+  expect(harness.buttons.get("Subagent worktrees (1)")?.expanded).toBe(true);
+  expect(harness.rows.get(subagentName)?.disabled).toBe(false);
+  expect(
+    [...harness.pages.keys()].some((key) => {
+      const input = JSON.parse(key) as VcsListRefsInput;
+      return input.groupSubagentWorktrees && input.query === subagentName;
+    }),
+  ).toBe(true);
 });

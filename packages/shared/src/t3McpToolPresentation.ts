@@ -10,6 +10,7 @@ export type T3McpToolSummaryAction =
   | "delegate"
   | "task-status"
   | "task-cancel"
+  | "task-cleanup"
   | "schedule-run"
   | "schedule-create"
   | "schedule-list"
@@ -227,6 +228,10 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   ),
   delegate_task: tool(["Delegate", "Delegating", "Delegated", "a child task"], "delegate"),
   task_status: tool(["Get", "Getting", "Got", "delegated task status"], "task-status"),
+  task_cleanup: tool(
+    ["Clean up", "Cleaning up", "Cleaned up", "delegated task worktree"],
+    "task-cleanup",
+  ),
   task_cancel: tool(
     ["Cancel", "Canceling", "Requested cancellation of", "a delegated task"],
     "task-cancel",
