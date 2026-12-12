@@ -147,7 +147,11 @@ export const make = Effect.gen(function* () {
     const project = yield* projects.get(thread.projectId, { includeDeleted: true });
     if (Option.isNone(project)) return null;
     const projectRoot = yield* canonical(project.value.workspaceRoot);
-    if (contains(target, projectRoot)) return null;
+    const projectPaths = [
+      projectRoot,
+      ...(yield* Effect.forEach(project.value.trackedFolders, (folder) => canonical(folder.path))),
+    ];
+    if (projectPaths.some((occupied) => contains(target, occupied))) return null;
     const candidate = yield* folders.find(target);
     let folder: TaskFolder | null = null;
     if (candidate !== null) {
@@ -231,8 +235,13 @@ export const make = Effect.gen(function* () {
     allowed: ReadonlySet<ThreadId>,
   ) {
     for (const project of yield* projects.listShells()) {
-      const occupied = yield* canonical(project.workspaceRoot);
-      if (guardedPaths.some((target) => contains(target, occupied))) return true;
+      const occupied = yield* Effect.forEach(
+        [project.workspaceRoot, ...(project.trackedFolders ?? []).map((folder) => folder.path)],
+        canonical,
+      );
+      if (occupied.some((other) => guardedPaths.some((target) => contains(target, other)))) {
+        return true;
+      }
     }
     for (const row of yield* projections.getThreadWorktreePaths({ includeArchived: true })) {
       if (allowed.has(row.threadId)) continue;

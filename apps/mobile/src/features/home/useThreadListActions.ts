@@ -4,7 +4,11 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadCleanupNotice, showThreadUndoNotice } from "./thread-undo-notice";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
-import { retainedWorktreePaths, worktreeDeletionList } from "@t3tools/client-runtime/operations";
+import {
+  pendingWorktreePaths,
+  retainedWorktreePaths,
+  worktreeDeletionList,
+} from "@t3tools/client-runtime/operations";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
@@ -268,11 +272,16 @@ function useThreadActionExecutor(
           clearComposerDraft(removedKey);
           for (const kind of ["settle", "snooze", "pin"]) ThreadUndo.invalidate(kind, removedKey);
         }
-        if (
-          deletion.worktrees !== null &&
-          retainedWorktreePaths(deletion.worktrees, worktrees).length > 0
-        ) {
-          showThreadCleanupNotice(m(msg("Thread deleted. Some worktrees or branches were kept.")));
+        if (deletion.worktrees !== null) {
+          if (retainedWorktreePaths(deletion.worktrees, worktrees).length > 0) {
+            showThreadCleanupNotice(
+              m(msg("Thread deleted. Some worktrees or branches were kept.")),
+            );
+          } else if (pendingWorktreePaths(deletion.worktrees).length > 0) {
+            showThreadCleanupNotice(
+              m(msg("Thread deleted. Cleaning up remaining worktrees in the background.")),
+            );
+          }
         }
       }
       onCompleted?.(action, thread);

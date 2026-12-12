@@ -637,11 +637,20 @@ export function worktreeDeletionList(
     .join("\n");
 }
 
+export function pendingWorktreePaths(
+  outcomes: ReadonlyArray<WorktreeReclamationOutcome>,
+): ReadonlyArray<string> {
+  return outcomes.flatMap((outcome) =>
+    outcome.status === "retained" && outcome.reason === "teardown_pending" ? [outcome.path] : [],
+  );
+}
+
 export function retainedWorktreePaths(
   outcomes: ReadonlyArray<WorktreeReclamationOutcome>,
   expected: ReadonlyArray<WorktreeReclamationCandidate>,
 ): ReadonlyArray<string> {
   return outcomes.flatMap((outcome) => {
+    if (outcome.status === "retained" && outcome.reason === "teardown_pending") return [];
     if (outcome.status === "retained" || outcome.status === "skipped") return [outcome.path];
     const branches = expected.find((entry) => entry.path === outcome.path)?.checkouts ?? [];
     return outcome.branches.flatMap((branch) =>

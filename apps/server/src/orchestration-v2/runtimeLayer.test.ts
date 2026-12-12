@@ -35,6 +35,7 @@ import {
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2RuntimeRequest,
   ProjectId,
+  type ProjectTrackedFolder,
   type PullRequestDetail,
   type PullRequestComment,
   PullRequestOperationError,
@@ -311,6 +312,7 @@ const seedProject = (input: {
   readonly title: string;
   readonly workspaceRoot: string;
   readonly defaultModelSelection: ModelSelection | null;
+  readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
   readonly createdAt: string;
 }) =>
   Effect.flatMap(ProjectStore.ProjectStoreV2, (projects) =>
@@ -331,6 +333,7 @@ const seedProject = (input: {
         workspaceRoot: input.workspaceRoot,
         defaultModelSelection: input.defaultModelSelection,
         scripts: [],
+        ...(input.trackedFolders === undefined ? {} : { trackedFolders: input.trackedFolders }),
         createdAt: input.createdAt,
         updatedAt: input.createdAt,
       },
@@ -4005,6 +4008,315 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         assert.equal(replay.worktrees[0]?.status, "already_removed");
         assert.lengthOf(refreshes, 1);
       }).pipe(
+        Effect.provide(
+          Layer.mergeAll(GitVcsDriver.layer, ServerSettings.layerTest()).pipe(
+            Layer.provideMerge(layerServerConfig),
+            Layer.provideMerge(layerPlatformTest),
+          ),
+        ),
+      ),
+  );
+
+  it.effect("deletion retains worktrees referenced via another project's trackedFolders", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const config = yield* ServerConfig.ServerConfig;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("runtime-tracked-folder-thread");
+      const projectA = ProjectId.make("runtime-tracked-folder-project-a");
+      const projectB = ProjectId.make("runtime-tracked-folder-project-b");
+      const repoA = path.join(config.baseDir, "tracked-folder-repo-a");
+      const repoB = path.join(config.baseDir, "tracked-folder-repo-b");
+      yield* fs.makeDirectory(repoA, { recursive: true });
+      yield* fs.makeDirectory(repoB, { recursive: true });
+      const runGit = (cwd: string, args: readonly string[]) =>
+        git.execute({ operation: "test", cwd, args });
+      yield* runGit(repoA, ["init", "-b", "main"]);
+      yield* runGit(repoA, [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.test",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "initial",
+      ]);
+      const worktrees = path.join(config.worktreesDir, "tracked-folder-repo-a");
+      yield* fs.makeDirectory(worktrees, { recursive: true });
+      const trackedPath = path.join(worktrees, "shared-via-tracked");
+      yield* runGit(repoA, ["worktree", "add", "-b", "j3/shared-via-tracked", trackedPath]);
+      const head = (yield* runGit(trackedPath, ["rev-parse", "--verify", "HEAD"])).stdout.trim();
+      yield* seedProject({
+        projectId: projectA,
+        title: "Project A",
+        workspaceRoot: repoA,
+        defaultModelSelection: modelSelection,
+        createdAt: DateTime.formatIso(now),
+      });
+      yield* seedProject({
+        projectId: projectB,
+        title: "Project B",
+        workspaceRoot: repoB,
+        defaultModelSelection: modelSelection,
+        trackedFolders: [{ path: trackedPath, name: "shared-via-tracked" }],
+        createdAt: DateTime.formatIso(now),
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("runtime-tracked-folder-create"),
+        createdBy: "user",
+        creationSource: "web",
+        threadId,
+        projectId: projectA,
+        title: "Tracked worktree thread",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: "j3/shared-via-tracked",
+        worktreePath: trackedPath,
+      });
+
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const cleanup = yield* ThreadWorktreeCleanup.ThreadWorktreeCleanup.pipe(
+        Effect.provide(
+          ThreadWorktreeCleanup.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                layerNoTaskFolders,
+                Layer.succeed(EffectOutbox.EffectOutboxV2, {
+                  ...outbox,
+                  awaitSettled: () =>
+                    Effect.gen(function* () {
+                      const workerId = "tracked-folder-test";
+                      for (;;) {
+                        const next = yield* outbox.claimNext({ workerId });
+                        if (Option.isNone(next)) return;
+                        yield* outbox.succeed({ workerId, effectId: next.value.id });
+                      }
+                    }),
+                }),
+                Layer.mock(TaskFolderStore.TaskFolderStore)({ list: Effect.succeed([]) }),
+                Layer.mock(TerminalManager.TerminalManager)({ listMetadata: Effect.succeed([]) }),
+                Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({
+                  refreshLocalStatus: () => Effect.succeed(null as never),
+                }),
+                Layer.mock(GitWorkflow.GitWorkflowService)({
+                  removeWorktree: git.removeWorktree,
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      const preview = yield* cleanup.preview(threadId);
+      assert.deepEqual(preview.worktrees, []);
+
+      // Even with a stale/forged candidate passed into deleteThread, reclaim() must retain it.
+      const deleted = yield* cleanup.deleteThread({
+        threadId,
+        commandId: CommandId.make("runtime-tracked-folder-delete"),
+        worktrees: [
+          {
+            path: trackedPath,
+            automatic: true,
+            checkouts: [
+              {
+                path: trackedPath,
+                repository: repoA,
+                branch: "j3/shared-via-tracked",
+                head,
+                temporaryBranch: true,
+              },
+            ],
+          },
+        ],
+      });
+      assert.equal(deleted.worktrees[0]?.status, "retained");
+      assert.isTrue(yield* fs.exists(trackedPath));
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(GitVcsDriver.layer, ServerSettings.layerTest()).pipe(
+          Layer.provideMerge(layerServerConfig),
+          Layer.provideMerge(layerPlatformTest),
+        ),
+      ),
+    ),
+  );
+
+  it.effect(
+    "deletion schedules deferred worktree reclamation when teardown finishes after the initial wait",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const outbox = yield* EffectOutbox.EffectOutboxV2;
+          const git = yield* GitVcsDriver.GitVcsDriver;
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const config = yield* ServerConfig.ServerConfig;
+          const now = yield* DateTime.now;
+          const projectId = ProjectId.make("runtime-deferred-reclaim-project");
+          const deferredThreadId = ThreadId.make("runtime-deferred-reclaim-thread");
+          const failedThreadId = ThreadId.make("runtime-failed-teardown-thread");
+          const repo = path.join(config.baseDir, "deferred-reclaim-repo");
+          yield* fs.makeDirectory(repo, { recursive: true });
+          const runGit = (cwd: string, args: readonly string[]) =>
+            git.execute({ operation: "test", cwd, args });
+          yield* runGit(repo, ["init", "-b", "main"]);
+          yield* runGit(repo, [
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.test",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "initial",
+          ]);
+          const worktrees = path.join(config.worktreesDir, "deferred-reclaim-repo");
+          yield* fs.makeDirectory(worktrees, { recursive: true });
+          const deferredPath = path.join(worktrees, "deferred");
+          const failedPath = path.join(worktrees, "failed");
+          yield* runGit(repo, ["worktree", "add", "-b", "j3/deferred", deferredPath]);
+          yield* runGit(repo, ["worktree", "add", "-b", "j3/failed", failedPath]);
+          yield* seedProject({
+            projectId,
+            title: "Deferred reclaim",
+            workspaceRoot: repo,
+            defaultModelSelection: modelSelection,
+            createdAt: DateTime.formatIso(now),
+          });
+          for (const [id, branch, worktreePath] of [
+            [deferredThreadId, "j3/deferred", deferredPath],
+            [failedThreadId, "j3/failed", failedPath],
+          ] as const) {
+            yield* orchestrator.dispatch({
+              type: "thread.create",
+              commandId: CommandId.make(`create-${id}`),
+              createdBy: "user",
+              creationSource: "web",
+              threadId: id,
+              projectId,
+              title: branch,
+              modelSelection,
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch,
+              worktreePath,
+            });
+          }
+
+          const refreshed = yield* Deferred.make<string>();
+          const awaitingDeferred = yield* Deferred.make<void>();
+          const awaitingFailed = yield* Deferred.make<void>();
+          let awaitStep = 0;
+          const cleanupContext = yield* Layer.build(
+            ThreadWorktreeCleanup.layerWithOptions({
+              teardownWait: "1 second",
+              deferredTeardownWait: "1 minute",
+            }).pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  layerNoTaskFolders,
+                  Layer.succeed(EffectOutbox.EffectOutboxV2, {
+                    ...outbox,
+                    awaitSettled: (effectId) =>
+                      Effect.gen(function* () {
+                        awaitStep += 1;
+                        if (awaitStep === 1) {
+                          yield* Deferred.succeed(awaitingDeferred, undefined);
+                        } else if (awaitStep >= 3) {
+                          yield* Deferred.succeed(awaitingFailed, undefined);
+                        }
+                        return yield* outbox.awaitSettled(effectId);
+                      }),
+                  }),
+                  Layer.mock(TaskFolderStore.TaskFolderStore)({ list: Effect.succeed([]) }),
+                  Layer.mock(TerminalManager.TerminalManager)({ listMetadata: Effect.succeed([]) }),
+                  Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({
+                    refreshLocalStatus: (cwd) =>
+                      Deferred.succeed(refreshed, cwd).pipe(Effect.as(null as never)),
+                  }),
+                  Layer.mock(GitWorkflow.GitWorkflowService)({
+                    removeWorktree: git.removeWorktree,
+                  }),
+                ),
+              ),
+            ),
+          );
+          const cleanup = yield* ThreadWorktreeCleanup.ThreadWorktreeCleanup.pipe(
+            Effect.provide(cleanupContext),
+          );
+
+          const preview = yield* cleanup.preview(deferredThreadId);
+          assert.lengthOf(preview.worktrees, 1);
+
+          // Teardown has not run yet, so deleteThread times out after teardownWait and schedules follow-up.
+          const deleteFiber = yield* cleanup
+            .deleteThread({
+              threadId: deferredThreadId,
+              commandId: CommandId.make("runtime-deferred-reclaim-delete"),
+              worktrees: preview.worktrees,
+            })
+            .pipe(Effect.forkChild);
+          yield* Deferred.await(awaitingDeferred);
+          yield* Effect.yieldNow;
+          yield* TestClock.adjust("1 second");
+          const outcome = yield* Fiber.join(deleteFiber);
+          assert.equal(outcome.worktrees[0]?.status, "retained");
+          assert.equal(outcome.worktrees[0]?.reason, "teardown_pending");
+          assert.isTrue(yield* fs.exists(deferredPath));
+
+          // Once the outbox finishes teardown, the deferred follow-up reclaims the worktree and branch.
+          const workerId = "deferred-reclaim-worker";
+          for (;;) {
+            const next = yield* outbox.claimNext({ workerId });
+            if (Option.isNone(next)) break;
+            yield* outbox.succeed({ workerId, effectId: next.value.id });
+          }
+          yield* Deferred.await(refreshed);
+          assert.isFalse(yield* fs.exists(deferredPath));
+          const branchPresent = yield* runGit(repo, [
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "refs/heads/j3/deferred",
+          ]).pipe(
+            Effect.as(true),
+            Effect.orElseSucceed(() => false),
+          );
+          assert.isFalse(branchPresent);
+
+          // A failed teardown reports teardown_failed and does not delete the worktree.
+          const failedPreview = yield* cleanup.preview(failedThreadId);
+          const failFiber = yield* cleanup
+            .deleteThread({
+              threadId: failedThreadId,
+              commandId: CommandId.make("runtime-failed-teardown-delete"),
+              worktrees: failedPreview.worktrees,
+            })
+            .pipe(Effect.forkChild);
+          yield* Deferred.await(awaitingFailed);
+          for (;;) {
+            const next = yield* outbox.claimNext({ workerId });
+            if (Option.isNone(next)) break;
+            if (next.value.request.type === "terminal.cleanup") {
+              yield* outbox.fail({ workerId, effectId: next.value.id, error: "terminal hung" });
+            } else {
+              yield* outbox.succeed({ workerId, effectId: next.value.id });
+            }
+          }
+          const failedOutcome = yield* Fiber.join(failFiber);
+          assert.equal(failedOutcome.worktrees[0]?.status, "retained");
+          assert.equal(failedOutcome.worktrees[0]?.reason, "teardown_failed");
+          assert.isTrue(yield* fs.exists(failedPath));
+        }),
+      ).pipe(
         Effect.provide(
           Layer.mergeAll(GitVcsDriver.layer, ServerSettings.layerTest()).pipe(
             Layer.provideMerge(layerServerConfig),

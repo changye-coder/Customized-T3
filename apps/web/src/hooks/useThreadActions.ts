@@ -19,7 +19,11 @@ import {
   sessionGrantsScope,
   type WorktreeReclamationCandidate,
 } from "@t3tools/contracts";
-import { retainedWorktreePaths, worktreeDeletionList } from "@t3tools/client-runtime/operations";
+import {
+  pendingWorktreePaths,
+  retainedWorktreePaths,
+  worktreeDeletionList,
+} from "@t3tools/client-runtime/operations";
 import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
@@ -742,12 +746,22 @@ export function useThreadActions() {
 
     if (deletion && "worktrees" in deletion) {
       const retained = retainedWorktreePaths(deletion.worktrees, worktrees);
+      const pending = pendingWorktreePaths(deletion.worktrees);
       if (retained.length > 0) {
         toastManager.add(
           stackedThreadToast({
             type: "error",
             title: m(msg("Thread deleted. Some worktrees or branches were kept.")),
             description: retained.join("\n"),
+          }),
+        );
+      }
+      if (pending.length > 0) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "info",
+            title: m(msg("Thread deleted. Cleaning up remaining worktrees in the background.")),
+            description: pending.join("\n"),
           }),
         );
       }

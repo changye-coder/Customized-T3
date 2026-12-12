@@ -18,9 +18,14 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import {
+  createNonLoopbackLookup,
+  defaultNonLoopbackDnsLookup,
   isLoopbackHost,
+  makeNonLoopbackFetch,
+  type NonLoopbackDnsLookup as NonLoopbackDnsLookupFn,
   parseCredentialDestination,
   resolvesToLocalHost,
+  usesEnvProxyForProtocol,
 } from "./mcpUpstreamDestination.ts";
 
 /** Safe to show: never carries a URL with a code, a token or a secret. */
@@ -272,11 +277,22 @@ export class McpClientOAuth extends Context.Service<
   }
 >()("t3/mcp/McpClientOAuth") {}
 
-const make = Effect.gen(function* () {
+export interface McpClientOAuthOptions {
+  readonly dnsLookup?: NonLoopbackDnsLookupFn;
+}
+
+const makeWithOptions = Effect.fn("McpClientOAuth.make")(function* (
+  options: McpClientOAuthOptions = {},
+) {
   const store = yield* ServerSecretStore.ServerSecretStore;
   const http = yield* HttpClient.HttpClient;
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
+  const dnsLookup = options.dnsLookup ?? defaultNonLoopbackDnsLookup;
+  const nonLoopbackClient = yield* Effect.acquireRelease(
+    Effect.sync(() => makeNonLoopbackFetch(createNonLoopbackLookup(dnsLookup))),
+    (client) => Effect.promise(() => client.close()).pipe(Effect.ignore),
+  );
   const pending = new Map<string, PendingSignIn>();
   const discovered = new Map<string, { readonly at: number; readonly value: Discovery | null }>();
   // Per server, so one slow sign-in server never holds another server's requests.
@@ -317,13 +333,28 @@ const make = Effect.gen(function* () {
     request: HttpClientRequest.HttpClientRequest,
     options?: { readonly allowLoopback?: boolean },
   ) {
+    let enforceConnectGuard = false;
     if (options?.allowLoopback === false) {
       const destination = parseCredentialDestination(request.url, { allowLoopback: false });
-      if (destination === undefined || (yield* resolvesToLocalHost(destination.hostname))) {
+      if (destination === undefined) {
         return yield* Effect.fail("loopback_destination_refused" as const);
       }
+      if (usesEnvProxyForProtocol(destination.protocol)) {
+        // Explicit env proxies resolve targets on the proxy side and may themselves run on
+        // loopback; validate the destination and local DNS before delegating to the proxy.
+        if (yield* resolvesToLocalHost(destination.hostname, dnsLookup)) {
+          return yield* Effect.fail("loopback_destination_refused" as const);
+        }
+      } else {
+        enforceConnectGuard = true;
+      }
     }
-    return yield* http.execute(HttpClientRequest.acceptJson(request)).pipe(
+    const executed = http.execute(HttpClientRequest.acceptJson(request));
+    return yield* (
+      enforceConnectGuard
+        ? executed.pipe(Effect.provideService(FetchHttpClient.Fetch, nonLoopbackClient.fetch))
+        : executed
+    ).pipe(
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       // Span attributes would record discovered and configured URLs.
@@ -344,8 +375,24 @@ const make = Effect.gen(function* () {
    * A server may name its resource metadata only in the challenge to an unauthenticated request
    * (MCP authorization, RFC 9728 §5.1). Only an address on the server's own origin is followed.
    */
-  const challengedMetadata = (resource: URL) =>
-    http.execute(HttpClientRequest.get(resource.toString())).pipe(
+  const challengedMetadata = Effect.fn("McpClientOAuth.challengedMetadata")(function* (
+    resource: URL,
+    allowLoopback: boolean,
+  ) {
+    let enforceConnectGuard = false;
+    if (!allowLoopback) {
+      if (usesEnvProxyForProtocol(resource.protocol)) {
+        if (yield* resolvesToLocalHost(resource.hostname, dnsLookup)) return undefined;
+      } else {
+        enforceConnectGuard = true;
+      }
+    }
+    const executed = http.execute(HttpClientRequest.get(resource.toString()));
+    const url = yield* (
+      enforceConnectGuard
+        ? executed.pipe(Effect.provideService(FetchHttpClient.Fetch, nonLoopbackClient.fetch))
+        : executed
+    ).pipe(
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
@@ -353,12 +400,16 @@ const make = Effect.gen(function* () {
       Effect.map((response) => {
         const challenge = response.headers["www-authenticate"] ?? "";
         const named = /resource_metadata="([^"]+)"/i.exec(challenge)?.[1];
-        const url = named === undefined ? undefined : parseCredentialDestination(named);
-        return response.status === 401 && url?.origin === resource.origin ? url : undefined;
+        const candidate =
+          named === undefined ? undefined : parseCredentialDestination(named, { allowLoopback });
+        return response.status === 401 && candidate?.origin === resource.origin
+          ? candidate
+          : undefined;
       }),
       Effect.orElseSucceed(() => undefined),
-      Effect.flatMap((url) => (url === undefined ? Effect.undefined : metadata(url.toString()))),
     );
+    return url === undefined ? undefined : yield* metadata(url.toString(), { allowLoopback });
+  });
 
   const metadata = (url: string, options?: { readonly allowLoopback?: boolean }) =>
     send(HttpClientRequest.get(url), options).pipe(
@@ -373,18 +424,22 @@ const make = Effect.gen(function* () {
     if (cached !== undefined && now - cached.at < DISCOVERY_TTL_MS) return cached.value;
     const resource = parseCredentialDestination(url);
     if (resource === undefined) return null;
+    const allowLoopback = isLoopbackHost(resource.hostname);
     const resourcePath = resource.pathname === "/" ? "" : resource.pathname;
     const protectedResource =
-      (yield* metadata(`${resource.origin}/.well-known/oauth-protected-resource${resourcePath}`)) ??
-      (yield* metadata(`${resource.origin}/.well-known/oauth-protected-resource`)) ??
-      (yield* challengedMetadata(resource));
+      (yield* metadata(`${resource.origin}/.well-known/oauth-protected-resource${resourcePath}`, {
+        allowLoopback,
+      })) ??
+      (yield* metadata(`${resource.origin}/.well-known/oauth-protected-resource`, {
+        allowLoopback,
+      })) ??
+      (yield* challengedMetadata(resource, allowLoopback));
     // A resource document naming another resource describes some other server (RFC 9728 §3.3).
     const named = stringOf(protectedResource?.resource);
     if (named !== undefined && !sameIdentifier(named, url)) {
       discovered.set(url, { at: now, value: null });
       return null;
     }
-    const allowLoopback = isLoopbackHost(resource.hostname);
     const servers = protectedResource?.authorization_servers;
     const issuerText =
       Array.isArray(servers) && typeof servers[0] === "string" ? servers[0] : resource.origin;
@@ -828,4 +883,7 @@ const make = Effect.gen(function* () {
   return McpClientOAuth.of({ start, complete, status, accessToken, holdsToken, signOut });
 });
 
-export const layer = Layer.effect(McpClientOAuth, make).pipe(Layer.provide(FetchHttpClient.layer));
+export const layerWithOptions = (options: McpClientOAuthOptions = {}) =>
+  Layer.effect(McpClientOAuth, makeWithOptions(options)).pipe(Layer.provide(FetchHttpClient.layer));
+
+export const layer = layerWithOptions();

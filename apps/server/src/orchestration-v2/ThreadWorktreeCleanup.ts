@@ -12,6 +12,7 @@
 } from "@t3tools/contracts";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -73,13 +74,29 @@ export class ThreadWorktreeCleanup extends Context.Service<
   }
 >()("t3/orchestration-v2/ThreadWorktreeCleanup") {}
 
-const make = Effect.gen(function* () {
+export interface ThreadWorktreeCleanupOptions {
+  readonly teardownWait?: Duration.Input;
+  readonly deferredTeardownWait?: Duration.Input;
+}
+
+type TeardownState = "settled" | "pending" | "failed";
+
+const DEFAULT_TEARDOWN_WAIT: Duration.Input = "8 seconds";
+const DEFAULT_DEFERRED_TEARDOWN_WAIT: Duration.Input = "5 minutes";
+
+const makeWithOptions = Effect.fn("ThreadWorktreeCleanup.make")(function* (
+  options: ThreadWorktreeCleanupOptions = {},
+) {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* Projection.ProjectionStoreV2;
   const outbox = yield* Outbox.EffectOutboxV2;
   const locks = yield* ThreadCommandExecutor.ThreadCommandExecutor;
   const path = yield* Path.Path;
+  const scope = yield* Effect.scope;
   const reclamation = yield* Reclamation.make;
+  const teardownWait = options.teardownWait ?? DEFAULT_TEARDOWN_WAIT;
+  const deferredTeardownWait = options.deferredTeardownWait ?? DEFAULT_DEFERRED_TEARDOWN_WAIT;
+  const pendingDeferred = new Set<string>();
 
   const inspectFailure = (cause: unknown) =>
     new ThreadWorktreeCleanupError({ reason: "operation_failed", cause });
@@ -115,32 +132,98 @@ const make = Effect.gen(function* () {
     return { threadIds, worktrees: [...candidates.values()] };
   });
 
-  const teardownFinished = Effect.fn("ThreadWorktreeCleanup.teardownFinished")(
-    function* (commandId: CommandId) {
-      const effects = yield* outbox.listByCommandId(commandId);
-      const teardown = effects.filter(
-        ({ request }) =>
-          request.type === "provider-session.detach" || request.type === "terminal.cleanup",
-      );
-      if (!teardown.some(({ request }) => request.type === "terminal.cleanup")) return false;
-      return yield* Effect.forEach(
-        teardown,
-        ({ id }) =>
-          outbox
-            .awaitSettled(id)
-            .pipe(
-              Effect.andThen(outbox.get(id)),
-              Effect.map(Option.exists((effect) => effect.status === "succeeded")),
+  const inspectTeardown = Effect.fn("ThreadWorktreeCleanup.inspectTeardown")(function* (
+    commandId: CommandId,
+  ) {
+    const effects = yield* outbox.listByCommandId(commandId);
+    const teardown = effects.filter(
+      ({ request }) =>
+        request.type === "provider-session.detach" || request.type === "terminal.cleanup",
+    );
+    if (!teardown.some(({ request }) => request.type === "terminal.cleanup"))
+      return "failed" as TeardownState;
+    if (teardown.some(({ status }) => status === "failed" || status === "cancelled")) {
+      return "failed" as TeardownState;
+    }
+    return (
+      teardown.every(({ status }) => status === "succeeded") ? "settled" : "pending"
+    ) as TeardownState;
+  });
+
+  const awaitTeardown = Effect.fn("ThreadWorktreeCleanup.awaitTeardown")(function* (
+    commandId: CommandId,
+    timeout: Duration.Input,
+  ) {
+    const effects = yield* outbox.listByCommandId(commandId);
+    const teardown = effects.filter(
+      ({ request }) =>
+        request.type === "provider-session.detach" || request.type === "terminal.cleanup",
+    );
+    if (!teardown.some(({ request }) => request.type === "terminal.cleanup"))
+      return "failed" as TeardownState;
+    const waited = yield* Effect.forEach(teardown, ({ id }) => outbox.awaitSettled(id), {
+      concurrency: 8,
+      discard: true,
+    }).pipe(Effect.timeoutOption(timeout));
+    if (Option.isNone(waited)) {
+      return yield* inspectTeardown(commandId).pipe(Effect.orElseSucceed(() => "pending" as const));
+    }
+    return yield* inspectTeardown(commandId).pipe(Effect.orElseSucceed(() => "failed" as const));
+  });
+
+  const scheduleDeferredReclaim = Effect.fn("ThreadWorktreeCleanup.scheduleDeferredReclaim")(
+    function* (input: {
+      readonly visitKey: string;
+      readonly owner: OrchestrationV2AppThread;
+      readonly ownerCommandIds: ReadonlyArray<CommandId>;
+      readonly expected: WorktreeReclamationCandidate;
+      readonly allowed: ReadonlySet<ThreadId>;
+    }) {
+      if (pendingDeferred.has(input.visitKey)) return;
+      pendingDeferred.add(input.visitKey);
+      const followUp = Effect.gen(function* () {
+        const states = yield* Effect.forEach(
+          input.ownerCommandIds,
+          (commandId) =>
+            awaitTeardown(commandId, deferredTeardownWait).pipe(
+              Effect.orElseSucceed(() => "failed" as const),
             ),
-        { concurrency: 8 },
-      ).pipe(Effect.map((settled) => settled.every(Boolean)));
+          { concurrency: 8 },
+        );
+        if (!states.every((state) => state === "settled")) {
+          yield* Effect.logWarning("Deferred worktree reclamation skipped after teardown", {
+            path: input.expected.path,
+            states,
+          });
+          return;
+        }
+        const deferredRefresh = new Set<string>();
+        const outcome = yield* reclamation.reclaim({
+          thread: input.owner,
+          expected: input.expected,
+          allowed: input.allowed,
+          deleteBranch: true,
+          forget: true,
+          live: Effect.succeed(false),
+          refresh: deferredRefresh,
+        });
+        yield* reclamation.refresh(deferredRefresh);
+        if (outcome.status === "retained") {
+          yield* Effect.logWarning("Deferred worktree reclamation retained worktree", {
+            path: outcome.path,
+            reason: outcome.reason,
+          });
+        }
+      }).pipe(
+        Effect.catchCause((cause) => Effect.logWarning("Deferred worktree cleanup failed", cause)),
+        Effect.ensuring(
+          Effect.sync(() => {
+            pendingDeferred.delete(input.visitKey);
+          }),
+        ),
+      );
+      yield* followUp.pipe(Effect.forkIn(scope));
     },
-    (effect) =>
-      effect.pipe(
-        Effect.timeoutOption("8 seconds"),
-        Effect.map(Option.getOrElse(() => false)),
-        Effect.orElseSucceed(() => false),
-      ),
   );
 
   const deleteThread = Effect.fn("ThreadWorktreeCleanup.deleteThread")(function* (
@@ -159,12 +242,10 @@ const make = Effect.gen(function* () {
     const refresh = new Set<string>();
     const worktrees: WorktreeReclamationOutcome[] = [];
     const visited = new Set<string>();
-    const teardown = (threadId: ThreadId) =>
-      teardownFinished(
-        threadId === input.threadId
-          ? input.commandId
-          : CommandId.make(`${input.commandId}:cascade:${threadId}`),
-      );
+    const ownerCommandId = (threadId: ThreadId) =>
+      threadId === input.threadId
+        ? input.commandId
+        : CommandId.make(`${input.commandId}:cascade:${threadId}`);
     for (const expected of input.worktrees) {
       const visitKey = normalizeProjectPathForComparison(expected.path);
       if (visited.has(visitKey)) continue;
@@ -184,16 +265,38 @@ const make = Effect.gen(function* () {
             reason: "workspace_changed",
             branches: [],
           } as const;
-        const settled = yield* Effect.forEach(owners, (thread) => teardown(thread.id), {
-          concurrency: 8,
-        });
-        if (!settled.every(Boolean))
+        const ownerCommandIds = owners.map((thread) => ownerCommandId(thread.id));
+        const states = yield* Effect.forEach(
+          ownerCommandIds,
+          (commandId) =>
+            awaitTeardown(commandId, teardownWait).pipe(
+              Effect.orElseSucceed(() => "failed" as const),
+            ),
+          { concurrency: 8 },
+        );
+        if (states.some((state) => state === "failed")) {
+          return {
+            path: expected.path,
+            status: "retained",
+            reason: "teardown_failed",
+            branches: [],
+          } as const;
+        }
+        if (states.some((state) => state === "pending")) {
+          yield* scheduleDeferredReclaim({
+            visitKey,
+            owner,
+            ownerCommandIds,
+            expected,
+            allowed,
+          });
           return {
             path: expected.path,
             status: "retained",
             reason: "teardown_pending",
             branches: [],
           } as const;
+        }
         return yield* reclamation.reclaim({
           thread: owner,
           expected,
@@ -318,6 +421,9 @@ const make = Effect.gen(function* () {
   return ThreadWorktreeCleanup.of({ preview, deleteThread, cleanTask });
 });
 
-export const layer = Layer.effect(ThreadWorktreeCleanup, make).pipe(
-  Layer.provide(ThreadCommandExecutor.layer),
-);
+export const layerWithOptions = (options: ThreadWorktreeCleanupOptions = {}) =>
+  Layer.effect(ThreadWorktreeCleanup, makeWithOptions(options)).pipe(
+    Layer.provide(ThreadCommandExecutor.layer),
+  );
+
+export const layer = layerWithOptions();

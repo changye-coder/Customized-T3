@@ -11,7 +11,15 @@ import * as Layer from "effect/Layer";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
-import { parseCredentialDestination } from "./mcpUpstreamDestination.ts";
+import {
+  createNonLoopbackLookup,
+  LOOPBACK_DESTINATION_REFUSED_CODE,
+  makeNonLoopbackFetch,
+  type NonLoopbackDnsLookup,
+  parseCredentialDestination,
+  usesEnvProxyForProtocol,
+} from "./mcpUpstreamDestination.ts";
+import { loadUndici } from "../outboundHttp.ts";
 
 interface TokenRequest {
   readonly grant: string;
@@ -477,4 +485,142 @@ it("refuses loopback and unspecified credential destinations when allowLoopback 
   assert.isUndefined(
     parseCredentialDestination("http://auth.example.com/token", { allowLoopback: false }),
   );
+});
+
+it.effect(
+  "transport-layer non-loopback fetch blocks hostnames resolving to loopback or unspecified IPs",
+  () =>
+    Effect.gen(function* () {
+      let received = 0;
+      const port = yield* Effect.acquireRelease(
+        Effect.promise(
+          () =>
+            new Promise<{ readonly server: NodeHttp.Server; readonly port: number }>((resolve) => {
+              const server = NodeHttp.createServer((_req, res) => {
+                received += 1;
+                res.writeHead(200);
+                res.end("ok");
+              });
+              server.listen(0, "127.0.0.1", () => {
+                resolve({ server, port: (server.address() as { port: number }).port });
+              });
+            }),
+        ),
+        ({ server }) => Effect.sync(() => server.close()),
+      ).pipe(Effect.map(({ port }) => port));
+
+      const cases: ReadonlyArray<{
+        readonly label: string;
+        readonly records: ReadonlyArray<{ readonly address: string; readonly family: number }>;
+      }> = [
+        { label: "ipv4 loopback", records: [{ address: "127.0.0.1", family: 4 }] },
+        { label: "ipv6 loopback", records: [{ address: "::1", family: 6 }] },
+        {
+          label: "ipv4-mapped ipv6 loopback",
+          records: [{ address: "::ffff:127.0.0.1", family: 6 }],
+        },
+        { label: "ipv4 unspecified", records: [{ address: "0.0.0.0", family: 4 }] },
+        { label: "ipv6 unspecified", records: [{ address: "::", family: 6 }] },
+        {
+          label: "mixed public and loopback",
+          records: [
+            { address: "93.184.216.34", family: 4 },
+            { address: "127.0.0.1", family: 4 },
+          ],
+        },
+      ];
+
+      for (const testCase of cases) {
+        let lookupCalls = 0;
+        const resolver: NonLoopbackDnsLookup = (_hostname, _options, callback) => {
+          lookupCalls += 1;
+          callback(null, [...testCase.records]);
+        };
+        const client = makeNonLoopbackFetch(createNonLoopbackLookup(resolver));
+        try {
+          const failure = yield* Effect.tryPromise({
+            try: () => client.fetch(`http://rebind.example:${port}/token`, { redirect: "manual" }),
+            catch: (cause) => ({
+              code:
+                (cause as { readonly cause?: { readonly code?: string } } | undefined)?.cause
+                  ?.code ?? "",
+            }),
+          }).pipe(Effect.flip);
+          assert.strictEqual(failure.code, LOOPBACK_DESTINATION_REFUSED_CODE, testCase.label);
+          assert.strictEqual(lookupCalls, 1, testCase.label);
+        } finally {
+          yield* Effect.promise(() => client.close());
+        }
+      }
+      assert.strictEqual(received, 0);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "McpClientOAuth blocks connect-time DNS rebinding to loopback before hitting socket",
+  () => {
+    let lookupCalls = 0;
+    const rebindingDns: NonLoopbackDnsLookup = (_hostname, _options, callback) => {
+      lookupCalls += 1;
+      callback(null, [{ address: "127.0.0.1", family: 4 }]);
+    };
+    const rebindLayer = McpClientOAuth.layerWithOptions({ dnsLookup: rebindingDns }).pipe(
+      Layer.provideMerge(ServerSecretStore.layer),
+      Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-oauth-rebind-" })),
+      Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    );
+    return Effect.gen(function* () {
+      let localHits = 0;
+      const port = yield* Effect.acquireRelease(
+        Effect.promise(
+          () =>
+            new Promise<{ readonly server: NodeHttp.Server; readonly port: number }>((resolve) => {
+              const server = NodeHttp.createServer((_req, res) => {
+                localHits += 1;
+                res.writeHead(200, { "content-type": "application/json" });
+                res.end(JSON.stringify({}));
+              });
+              server.listen(0, "127.0.0.1", () => {
+                resolve({ server, port: (server.address() as { port: number }).port });
+              });
+            }),
+        ),
+        ({ server }) => Effect.sync(() => server.close()),
+      ).pipe(Effect.map(({ port }) => port));
+
+      const oauth = yield* McpClientOAuth.McpClientOAuth;
+      const server: ResolvedMcpServer = {
+        name: "rebind",
+        transport: { type: "http", url: `https://rebind.example:${port}/mcp`, headers: [] },
+      };
+      const error = yield* Effect.flip(oauth.start(server));
+      assert.include(error.detail, "doesn't offer an OAuth sign-in");
+      assert.isAbove(lookupCalls, 0);
+      assert.strictEqual(localHits, 0);
+    }).pipe(Effect.scoped, Effect.provide(rebindLayer));
+  },
+);
+
+it("detects explicit env proxy mode only when EnvHttpProxyAgent and proxy vars are active", () => {
+  const undici = loadUndici();
+  const previous = undici.getGlobalDispatcher();
+  try {
+    undici.setGlobalDispatcher(new undici.Agent());
+    assert.isFalse(
+      usesEnvProxyForProtocol("https:", undici, { HTTPS_PROXY: "http://127.0.0.1:7890" }),
+    );
+    undici.setGlobalDispatcher(new undici.EnvHttpProxyAgent());
+    assert.isFalse(usesEnvProxyForProtocol("https:", undici, {}));
+    assert.isTrue(
+      usesEnvProxyForProtocol("https:", undici, { HTTPS_PROXY: "http://127.0.0.1:7890" }),
+    );
+    assert.isFalse(
+      usesEnvProxyForProtocol("http:", undici, { HTTPS_PROXY: "http://127.0.0.1:7890" }),
+    );
+    assert.isTrue(
+      usesEnvProxyForProtocol("http:", undici, { HTTP_PROXY: "http://127.0.0.1:7890" }),
+    );
+  } finally {
+    undici.setGlobalDispatcher(previous);
+  }
 });
