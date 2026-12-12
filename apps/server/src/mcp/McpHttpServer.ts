@@ -41,6 +41,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -1448,6 +1449,9 @@ const withClientInput = Effect.fn("McpHttpServer.withClientInput")(function* <A,
   const sessions = Option.getOrUndefined(
     yield* Effect.serviceOption(McpProviderSessions.McpProviderSessions),
   );
+  const orchestrator = Option.getOrUndefined(
+    yield* Effect.serviceOption(Orchestrator.OrchestratorV2),
+  );
   const askingServer = McpServer.McpServer.of({
     ...server,
     addTool: Effect.fn("McpServer.addTool", { attributes: routineSpan })(function (options) {
@@ -1455,12 +1459,14 @@ const withClientInput = Effect.fn("McpHttpServer.withClientInput")(function* <A,
         ...options,
         handle: Effect.fnUntraced(function* (payload) {
           const request = yield* Ref.make<McpSchema.InputRequired | undefined>(undefined);
-          const exit = yield* options
-            .handle(payload)
-            .pipe(
-              Effect.provideService(McpClientInput.McpClientInput, { request, sessions }),
-              Effect.exit,
-            );
+          const exit = yield* options.handle(payload).pipe(
+            Effect.provideService(McpClientInput.McpClientInput, {
+              request,
+              sessions,
+              requestMcpApproval: orchestrator?.requestMcpApproval,
+            }),
+            Effect.exit,
+          );
           return (yield* Ref.get(request)) ?? (yield* exit);
         }),
       });

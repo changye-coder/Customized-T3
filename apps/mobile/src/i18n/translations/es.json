@@ -1022,6 +1022,7 @@
   "15fbf832826c8bb5": ["Cambiar a ", ["mode"]],
   "1606ea78606fccb5": "Nunca",
   "1650099f658e2d29": "Responder en una pull request",
+  "16503ca348adc51d": "También se eliminarán estos worktrees y las ramas temporales que cumplan los requisitos:",
   "1650e6f8bef29cb7": ["Copiar ", ["count"], " URL de imágenes"],
   "1651b2b4470b3502": "Leyendo en voz alta",
   "16527af12fd41976": "bottom tabs",
@@ -6048,6 +6049,7 @@
     ]
   ],
   "730db67b8fa5c1ac": [["label"], " · no disponible"],
+  "731404fbfd290c26": "Se intentó limpiar el worktree de la tarea delegada",
   "731eb6db78ec1eeb": "Ejecutar todas las solicitudes",
   "732147fca729ea83": "Crear tarea",
   "732a89aba392f0e2": "El relay concedió ámbitos inesperados al token de acceso DPoP.",
@@ -6658,6 +6660,7 @@
   "7d0b5223ec4c79e0": "Vuelve a conectarte para eliminar esta rama.",
   "7d35634b7d263808": "Este hilo no tiene diffs de turno listos y el diff del worktree está vacío.",
   "7d57a302bcf7ca5d": "Cambiando…",
+  "7d58e5f634b25c81": "Limpiar el worktree de una tarea delegada",
   "7d58eea9b7b3617b": "No se pudieron sincronizar los datos del entorno.",
   "7d74a624fd65f8a2": "Mantén pulsado para copiar.",
   "7d81dfc4935197f7": "Seguir los cambios",
@@ -9775,6 +9778,7 @@
       }
     ]
   ],
+  "b051913a8780f73b": "Worktree de la tarea delegada limpiado",
   "b06180a9433ec7bc": "Notificaciones no disponibles",
   "b069ded57ef01684": "Revisar los textos de bienvenida",
   "b081c01918943e5b": "No se pudo copiar el enlace de la PR",
@@ -9790,6 +9794,7 @@
       }
     ]
   ],
+  "b09a0395c315a990": "Eliminar con worktrees",
   "b09ad1ea73a1d76c": "Más recientes",
   "b0a1dc7cdfcb3222": "La compatibilidad del servidor con adjuntos aún se está cargando.",
   "b0a2aea74890dbd9": "Entorno no disponible",
@@ -11233,6 +11238,7 @@
   "cdb305d7c5065a39": "Hilo",
   "cdc0f1dd80a50702": "Sin resolver",
   "cddc988a3dec56bf": "Usa el último commit de la rama remota a la que sigue la rama base, aunque su nombre sea distinto. Si no, usa la rama con el mismo nombre en origin. Usa tu rama local si falta esa rama remota.",
+  "cde9c8727d3b0cd5": "Eliminar solo los hilos",
   "ce1b5bbd4fb7b003": "Revisiones",
   "ce2136b36f87b655": "Conecta este entorno para cambiar sus ajustes.",
   "ce252445ae0cc578": "Uso actualizado",
@@ -11393,6 +11399,7 @@
   ],
   "cfda2965d282afc2": ["Rama: ", ["branch"]],
   "cfe4a7be59986805": ["Parada ", ["position"], ": ", ["title"]],
+  "cff331f2d4f6354c": "Hilo eliminado. Se conservaron algunos worktrees o ramas.",
   "d0014927278c92ef": "Código fuente",
   "d01cbbcbbb3545c6": "Subir",
   "d026e4c5624bd14c": ["Fijar ", ["title"]],
@@ -11583,6 +11590,7 @@
   "d37430d49c7b81e2": "Asignados",
   "d374555bd90eaa78": "Iniciando clonación…",
   "d3763974939986f2": "porcentaje",
+  "d376630fb180534d": "¿Eliminar también estos worktrees y las ramas temporales que cumplan los requisitos?",
   "d38572763ff761a9": "El visor del dispositivo se detuvo inesperadamente.",
   "d386d27d93fd803a": ["Fijar ", ["environment"]],
   "d39f4427827563b3": "Cargar más",
@@ -12233,6 +12241,7 @@
   ],
   "dda0b75fc5854fda": "Eliminar",
   "dda9fdfd76d93cca": ["En ejecución desde hace ", ["elapsed"], " s"],
+  "ddb06d5333c88a79": ["Árboles de trabajo de subagentes (", ["count"], ")"],
   "ddb7e6f8ce99e657": "Solo quien pueda ejecutar agentes en esta máquina puede enviarlo o rechazarlo.",
   "ddc0929c7efc970d": "Reiniciar turno",
   "de082c52595ec918": "ocultar pestañas",

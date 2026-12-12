@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { WorktreeReclamationOutcome } from "./orchestrationV2.ts";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { AuthMcpClientAccess } from "./auth.ts";
@@ -323,6 +324,19 @@ export const OrchestratorMcpTaskStatusInput = Schema.Struct({
   taskId: NodeId,
 });
 export type OrchestratorMcpTaskStatusInput = typeof OrchestratorMcpTaskStatusInput.Type;
+
+export const OrchestratorMcpTaskCleanupInput = Schema.Struct({
+  taskId: NodeId,
+  deleteBranch: Schema.optionalKey(Schema.Boolean),
+});
+export type OrchestratorMcpTaskCleanupInput = typeof OrchestratorMcpTaskCleanupInput.Type;
+
+export const OrchestratorMcpTaskCleanupResult = Schema.Struct({
+  taskId: NodeId,
+  worktree: WorktreeReclamationOutcome,
+  note: Schema.String,
+});
+export type OrchestratorMcpTaskCleanupResult = typeof OrchestratorMcpTaskCleanupResult.Type;
 
 export const OrchestratorMcpTaskCancelInput = Schema.Struct({
   taskId: NodeId,

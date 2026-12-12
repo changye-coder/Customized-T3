@@ -1,8 +1,117 @@
 import { assert, describe, it } from "@effect/vitest";
+import { OrchestrationV2UserInputQuestion } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import type * as EffectAcpSchema from "effect-acp/compat";
+import * as AcpSchema from "effect-acp/schema";
 
 import { parseElicitationForm, withOptionalChoices } from "./elicitationForm.ts";
 
+const decodeElicitationSchema = Schema.decodeUnknownSync(AcpSchema.ElicitationSchema);
+const decodeQuestion = Schema.decodeUnknownSync(OrchestrationV2UserInputQuestion);
+const accepted = (content: Record<string, EffectAcpSchema.ElicitationContentValue>) => ({
+  action: "accept",
+  content,
+});
+
 describe("parseElicitationForm", () => {
+  it("asks for explicit confirmation when the form has no fields", () => {
+    const form = parseElicitationForm(
+      decodeElicitationSchema({ type: "object", properties: {} }),
+      "Run the push hooks?",
+    );
+    assert(form !== undefined);
+    assert.lengthOf(form.questions, 1);
+    const question = decodeQuestion(form.questions[0]);
+    assert.strictEqual(question.question, "Run the push hooks?");
+    assert.strictEqual(question.allowCustomAnswer, false);
+    assert.deepStrictEqual(
+      question.options.map(({ label }) => label),
+      ["Confirm", "Cancel"],
+    );
+    assert.deepStrictEqual(form.respond({ [question.id]: "confirm" }), {
+      action: "accept",
+      content: {},
+    });
+    assert.deepStrictEqual(form.respond({ [question.id]: "cancel" }), { action: "decline" });
+    assert.deepStrictEqual(form.respond({}), { action: "decline" });
+  });
+
+  for (const type of ["string", "array"] as const) {
+    it.each([
+      { values: [" padded ", "", "plain"], labels: ["padded", '""', "plain"] },
+      { values: [" a", "a", "b"], labels: ['" a"', '"a"', "b"] },
+      { values: [" a", "a", '"a"'], labels: ['" a"', '"a"', '"\\"a\\""'] },
+    ])(
+      `preserves ${type} enum values with distinct readable labels: $values`,
+      ({ values, labels }) => {
+        const form = parseElicitationForm(
+          {
+            type: "object",
+            properties: {
+              answer:
+                type === "array"
+                  ? { type, items: { type: "string", enum: values } }
+                  : { type, enum: values },
+            },
+            required: ["answer"],
+          },
+          "Choose",
+        );
+        assert(form !== undefined);
+        const question = form.questions[0];
+        assert(question !== undefined);
+        assert.deepStrictEqual(
+          question.options.map((option) => option.label),
+          labels,
+        );
+        assert.deepStrictEqual(
+          question.options.map((option) => option.value),
+          values,
+        );
+        assert.strictEqual(question.allowCustomAnswer, false);
+        assert.strictEqual(question.multiSelect, type === "array" ? true : undefined);
+        for (const value of values) {
+          const answer = type === "array" ? [value] : value;
+          assert.deepStrictEqual(form.respond({ answer }), accepted({ answer }));
+        }
+      },
+    );
+  }
+
+  it("keeps a titled choice whose value and title are both empty", () => {
+    const choices = [
+      { const: "", title: "" },
+      { const: "fast", title: "Fast" },
+    ];
+    const requestedSchema = decodeElicitationSchema({
+      type: "object",
+      required: ["mode", "tags"],
+      properties: {
+        mode: { type: "string", oneOf: choices },
+        tags: { type: "array", items: { anyOf: choices } },
+      },
+    });
+    const form = parseElicitationForm(requestedSchema, "Configure this run");
+    assert(form !== undefined);
+    assert.deepStrictEqual(
+      form.questions.map((question) => question.options.map(({ label, value }) => [label, value])),
+      [
+        [
+          ['""', ""],
+          ["Fast", "fast"],
+        ],
+        [
+          ['""', ""],
+          ["Fast", "fast"],
+        ],
+      ],
+    );
+    assert.deepStrictEqual(
+      form.respond({ mode: "", tags: [""] }),
+      accepted({ mode: "", tags: [""] }),
+    );
+  });
+
   it("asks each question once when a choice has a free-text companion field", () => {
     // OMP's ask dialog follows each choice `q<n>` with a free-text `q<n>__other` field.
     const ask = (question: string, header: string) => ({
@@ -33,10 +142,13 @@ describe("parseElicitationForm", () => {
       ),
       [true, true],
     );
-    assert.deepStrictEqual(form.content({ q0: "Yes", q1: "Only on Fridays" }), {
-      q0: "Yes",
-      q1__other: "Only on Fridays",
-    });
+    assert.deepStrictEqual(
+      form.respond({ q0: "Yes", q1: "Only on Fridays" }),
+      accepted({
+        q0: "Yes",
+        q1__other: "Only on Fridays",
+      }),
+    );
 
     // A single-underscore `<id>_other` companion folds the same way.
     const singleUnderscore = parseElicitationForm(
@@ -54,9 +166,12 @@ describe("parseElicitationForm", () => {
       singleUnderscore.questions.map((question) => question.id),
       ["q0"],
     );
-    assert.deepStrictEqual(singleUnderscore.content({ q0: "Only on Fridays" }), {
-      q0_other: "Only on Fridays",
-    });
+    assert.deepStrictEqual(
+      singleUnderscore.respond({ q0: "Only on Fridays" }),
+      accepted({
+        q0_other: "Only on Fridays",
+      }),
+    );
 
     // With allowOther, typed text still goes to the folded companion, not the choice.
     const allowOther = parseElicitationForm(
@@ -71,9 +186,10 @@ describe("parseElicitationForm", () => {
       { allowOther: true },
     );
     assert(allowOther !== undefined);
-    assert.deepStrictEqual(allowOther.content({ framework: "svelte" }), {
-      framework_other: "svelte",
-    });
+    assert.deepStrictEqual(
+      allowOther.respond({ framework: "svelte" }),
+      accepted({ framework_other: "svelte" }),
+    );
 
     // A multi-select answer can carry options and free text together, so both fields stay.
     const multi = parseElicitationForm(
@@ -94,10 +210,13 @@ describe("parseElicitationForm", () => {
         ["q0__other", false],
       ],
     );
-    assert.deepStrictEqual(multi.content({ q0: ["Postgres"], q0__other: "SQLite" }), {
-      q0: ["Postgres"],
-      q0__other: "SQLite",
-    });
+    assert.deepStrictEqual(
+      multi.respond({ q0: ["Postgres"], q0__other: "SQLite" }),
+      accepted({
+        q0: ["Postgres"],
+        q0__other: "SQLite",
+      }),
+    );
   });
 
   it("requires a multi-select only for a required minimum and accepts none otherwise", () => {
@@ -125,10 +244,12 @@ describe("parseElicitationForm", () => {
         ["pair", true, 2],
       ],
     );
-    assert.isUndefined(form.content({ targets: ["web"], pair: ["web"] }));
+    assert.deepStrictEqual(form.respond({ targets: ["web"], pair: ["web"] }), {
+      action: "cancel",
+    });
     assert.deepStrictEqual(
-      form.content({ targets: ["web"], extras: [], platforms: [], pair: ["web", "mobile"] }),
-      { targets: ["web"], extras: [], pair: ["web", "mobile"] },
+      form.respond({ targets: ["web"], extras: [], platforms: [], pair: ["web", "mobile"] }),
+      accepted({ targets: ["web"], extras: [], pair: ["web", "mobile"] }),
     );
   });
 
@@ -156,11 +277,16 @@ describe("parseElicitationForm", () => {
         ["threshold", undefined],
       ],
     );
-    assert.deepStrictEqual(form.content({ limit: "", ratio: "", retries: "3", threshold: "0.5" }), {
-      retries: 3,
-      threshold: 0.5,
+    assert.deepStrictEqual(
+      form.respond({ limit: "", ratio: "", retries: "3", threshold: "0.5" }),
+      accepted({
+        retries: 3,
+        threshold: 0.5,
+      }),
+    );
+    assert.deepStrictEqual(form.respond({ limit: "", ratio: "", retries: "", threshold: "0.5" }), {
+      action: "cancel",
     });
-    assert.isUndefined(form.content({ limit: "", ratio: "", retries: "", threshold: "0.5" }));
   });
 
   it("lets optional boolean and single-choice fields be skipped", () => {
@@ -187,15 +313,53 @@ describe("parseElicitationForm", () => {
         ["tier", undefined],
       ],
     );
-    assert.deepStrictEqual(form.content({ confirm: "true", tier: "pro" }), {
-      confirm: true,
-      tier: "pro",
-    });
     assert.deepStrictEqual(
-      form.content({ extras: "false", mode: "", confirm: "true", tier: "pro" }),
-      { extras: false, mode: "", confirm: true, tier: "pro" },
+      form.respond({ confirm: "true", tier: "pro" }),
+      accepted({
+        confirm: true,
+        tier: "pro",
+      }),
     );
-    assert.isUndefined(form.content({ extras: "true", tier: "pro" }));
+    assert.deepStrictEqual(
+      form.respond({ extras: "false", mode: "", confirm: "true", tier: "pro" }),
+      accepted({ extras: false, mode: "", confirm: true, tier: "pro" }),
+    );
+    assert.deepStrictEqual(form.respond({ extras: "true", tier: "pro" }), { action: "cancel" });
+  });
+
+  it("omits a skipped optional text field that cannot be empty", () => {
+    const form = parseElicitationForm(
+      {
+        type: "object",
+        properties: {
+          nickname: { type: "string", minLength: 1, default: "guest" },
+          note: { type: "string" },
+        },
+      },
+      "Who are you?",
+    );
+    assert(form !== undefined);
+    assert.deepStrictEqual(form.respond({ nickname: "", note: "" }), accepted({ note: "" }));
+    assert.deepStrictEqual(
+      form.respond({ nickname: "sam", note: "" }),
+      accepted({
+        nickname: "sam",
+        note: "",
+      }),
+    );
+
+    const withCompanion = parseElicitationForm(
+      {
+        type: "object",
+        properties: {
+          q0: { type: "string", enum: ["Yes", "No"] },
+          q0__other: { type: "string", minLength: 1 },
+        },
+      },
+      "Proceed?",
+    );
+    assert(withCompanion !== undefined);
+    assert.deepStrictEqual(withCompanion.respond({ q0: "" }), accepted({}));
   });
 });
 

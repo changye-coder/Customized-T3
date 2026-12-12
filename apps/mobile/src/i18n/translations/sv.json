@@ -1025,6 +1025,7 @@
   "15fbf832826c8bb5": ["Byt till ", ["mode"]],
   "1606ea78606fccb5": "Aldrig",
   "1650099f658e2d29": "Svara på en pull request",
+  "16503ca348adc51d": "Dessa worktrees och berättigade tillfälliga grenar tas också bort:",
   "1650e6f8bef29cb7": ["Kopiera ", ["count"], " bild-URL:er"],
   "1651b2b4470b3502": "Läser upp",
   "16527af12fd41976": "bottom tabs",
@@ -5993,6 +5994,7 @@
     ]
   ],
   "730db67b8fa5c1ac": [["label"], " · inte tillgänglig"],
+  "731404fbfd290c26": "Försökte städa worktree för delegerad uppgift",
   "731eb6db78ec1eeb": "Kör varje begäran",
   "732147fca729ea83": "Skapa uppgift",
   "732a89aba392f0e2": "Reläet beviljade oväntade omfång för DPoP-åtkomsttoken.",
@@ -6599,6 +6601,7 @@
   "7d0b5223ec4c79e0": "Återanslut för att ta bort grenen.",
   "7d35634b7d263808": "Tråden har inga färdiga omgångsdiffar och worktree-diffen är tom.",
   "7d57a302bcf7ca5d": "Byter…",
+  "7d58e5f634b25c81": "Städa worktree för en delegerad uppgift",
   "7d58eea9b7b3617b": "Kunde inte synkronisera miljöns data.",
   "7d74a624fd65f8a2": "Tryck länge för att kopiera.",
   "7d81dfc4935197f7": "Bevaka ändringar",
@@ -9685,6 +9688,7 @@
       }
     ]
   ],
+  "b051913a8780f73b": "Städade worktree för delegerad uppgift",
   "b06180a9433ec7bc": "Aviseringar är inte tillgängliga",
   "b069ded57ef01684": "Granska introduktionstexterna",
   "b081c01918943e5b": "Det gick inte att kopiera PR-länken",
@@ -9700,6 +9704,7 @@
       }
     ]
   ],
+  "b09a0395c315a990": "Ta bort med worktrees",
   "b09ad1ea73a1d76c": "Nyaste",
   "b0a1dc7cdfcb3222": "Serverns stöd för bilagor läses fortfarande in.",
   "b0a2aea74890dbd9": "Miljön är inte tillgänglig",
@@ -11118,6 +11123,7 @@
   "cdb305d7c5065a39": "Tråd",
   "cdc0f1dd80a50702": "Olöst",
   "cddc988a3dec56bf": "Använder den senaste commiten i basgrenens spårade fjärrgren, även om namnet skiljer sig. Annars används grenen med samma namn på origin. Använder din lokala gren om fjärrgrenen saknas.",
+  "cde9c8727d3b0cd5": "Ta bort endast trådarna",
   "ce1b5bbd4fb7b003": "Granskningar",
   "ce2136b36f87b655": "Anslut den här miljön för att ändra dess inställningar.",
   "ce252445ae0cc578": "Användningen är aktuell",
@@ -11266,6 +11272,7 @@
   ],
   "cfda2965d282afc2": ["Gren: ", ["branch"]],
   "cfe4a7be59986805": ["Stopp ", ["position"], ": ", ["title"]],
+  "cff331f2d4f6354c": "Tråden har tagits bort. Vissa worktrees eller grenar behölls.",
   "d0014927278c92ef": "Källa",
   "d01cbbcbbb3545c6": "Flytta upp",
   "d026e4c5624bd14c": ["Fäst ", ["title"]],
@@ -11456,6 +11463,7 @@
   "d37430d49c7b81e2": "Tilldelade",
   "d374555bd90eaa78": "Startar kloning…",
   "d3763974939986f2": "procent",
+  "d376630fb180534d": "Ta också bort dessa worktrees och berättigade tillfälliga grenar?",
   "d38572763ff761a9": "Enhetsvisaren stoppades oväntat.",
   "d386d27d93fd803a": ["Fäst ", ["environment"]],
   "d39f4427827563b3": "Läs in fler",
@@ -12102,6 +12110,7 @@
   ],
   "dda0b75fc5854fda": "Ta bort",
   "dda9fdfd76d93cca": ["Har körts i ", ["elapsed"], " s"],
+  "ddb06d5333c88a79": ["Arbetsträd för underagenter (", ["count"], ")"],
   "ddb7e6f8ce99e657": "Bara den som kan köra agenter på den här datorn kan skicka eller avböja rapporten.",
   "ddc0929c7efc970d": "Starta om omgången",
   "de082c52595ec918": "dölj flikar",

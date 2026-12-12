@@ -1040,6 +1040,7 @@
   "15fbf832826c8bb5": ["Passer en ", ["mode"]],
   "1606ea78606fccb5": "Jamais",
   "1650099f658e2d29": "Répondre sur une pull request",
+  "16503ca348adc51d": "Ces worktrees et les branches temporaires éligibles seront également supprimés :",
   "1650e6f8bef29cb7": ["Copier ", ["count"], " URL d’images"],
   "1651b2b4470b3502": "Lecture à voix haute",
   "16527af12fd41976": "bottom tabs",
@@ -6074,6 +6075,7 @@
     ]
   ],
   "730db67b8fa5c1ac": [["label"], " · indisponible"],
+  "731404fbfd290c26": "Tentative de nettoyage du worktree de la tâche déléguée",
   "731eb6db78ec1eeb": "Exécuter chaque requête",
   "732147fca729ea83": "Créer la tâche",
   "732a89aba392f0e2": "Le relais a accordé des portées inattendues au jeton d’accès DPoP.",
@@ -6688,6 +6690,7 @@
   "7d0b5223ec4c79e0": "Reconnectez-vous pour supprimer cette branche.",
   "7d35634b7d263808": "Ce fil n’a aucun diff de tour prêt et le diff du worktree est vide.",
   "7d57a302bcf7ca5d": "Changement…",
+  "7d58e5f634b25c81": "Nettoyer le worktree d’une tâche déléguée",
   "7d58eea9b7b3617b": "Impossible de synchroniser les données de l’environnement.",
   "7d74a624fd65f8a2": "Appuyez longuement pour copier.",
   "7d81dfc4935197f7": "Surveiller les changements",
@@ -9797,6 +9800,7 @@
       }
     ]
   ],
+  "b051913a8780f73b": "Worktree de la tâche déléguée nettoyé",
   "b06180a9433ec7bc": "Notifications indisponibles",
   "b069ded57ef01684": "Relire les textes d’accueil",
   "b081c01918943e5b": "Échec de la copie du lien de la PR",
@@ -9812,6 +9816,7 @@
       }
     ]
   ],
+  "b09a0395c315a990": "Supprimer avec les worktrees",
   "b09ad1ea73a1d76c": "Plus récents",
   "b0a1dc7cdfcb3222": "La prise en charge des pièces jointes par le serveur est encore en cours de chargement.",
   "b0a2aea74890dbd9": "Environnement indisponible",
@@ -11256,6 +11261,7 @@
   "cdb305d7c5065a39": "Fil",
   "cdc0f1dd80a50702": "Non résolu",
   "cddc988a3dec56bf": "Utilise le dernier commit de la branche distante suivie par la branche de base, même si son nom diffère. Sinon, utilise la branche du même nom sur origin. Utilise votre branche locale si cette branche distante n’existe pas.",
+  "cde9c8727d3b0cd5": "Supprimer uniquement les fils",
   "ce1b5bbd4fb7b003": "Revues",
   "ce2136b36f87b655": "Connectez cet environnement pour modifier ses paramètres.",
   "ce252445ae0cc578": "Utilisation à jour",
@@ -11416,6 +11422,7 @@
   ],
   "cfda2965d282afc2": ["Branche : ", ["branch"]],
   "cfe4a7be59986805": ["Étape ", ["position"], " : ", ["title"]],
+  "cff331f2d4f6354c": "Fil supprimé. Certains worktrees ou branches ont été conservés.",
   "d0014927278c92ef": "Source",
   "d01cbbcbbb3545c6": "Monter",
   "d026e4c5624bd14c": ["Épingler ", ["title"]],
@@ -11604,6 +11611,7 @@
   "d37430d49c7b81e2": "Assignés",
   "d374555bd90eaa78": "Démarrage du clonage…",
   "d3763974939986f2": "pourcentage",
+  "d376630fb180534d": "Supprimer aussi ces worktrees et les branches temporaires éligibles ?",
   "d38572763ff761a9": "La visionneuse de l’appareil s’est arrêtée de façon inattendue.",
   "d386d27d93fd803a": ["Épingler ", ["environment"]],
   "d39f4427827563b3": "Charger plus",
@@ -12260,6 +12268,7 @@
   ],
   "dda0b75fc5854fda": "Supprimer",
   "dda9fdfd76d93cca": ["En cours depuis ", ["elapsed"], " s"],
+  "ddb06d5333c88a79": ["Arbres de travail des sous-agents (", ["count"], ")"],
   "ddb7e6f8ce99e657": "Seule une personne autorisée à exécuter des agents sur cette machine peut l'envoyer ou le refuser.",
   "ddc0929c7efc970d": "Redémarrer le tour",
   "de082c52595ec918": "masquer les onglets",

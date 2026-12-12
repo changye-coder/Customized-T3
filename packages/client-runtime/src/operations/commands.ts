@@ -34,6 +34,9 @@ import {
   type ThreadEnvMode,
   type UploadChatAttachment,
   type GuestMessageId,
+  type OrchestrationV2DeleteThreadWithWorktreesInput,
+  type WorktreeReclamationCandidate,
+  type WorktreeReclamationOutcome,
 } from "@t3tools/contracts";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
@@ -53,6 +56,7 @@ import {
   isLostTransportCause,
   request,
   requestInSession,
+  requestGuarded,
 } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import { findRevertCheckpoint } from "../state/threadCheckpoints.ts";
@@ -609,6 +613,50 @@ export const deleteThread = Effect.fn("EnvironmentCommands.deleteThread")(functi
     ...(input.onlyIfUnused === undefined ? {} : { onlyIfUnused: input.onlyIfUnused }),
   });
 });
+
+export const deleteThreadWithWorktrees = Effect.fn("EnvironmentCommands.deleteThreadWithWorktrees")(
+  (input: OrchestrationV2DeleteThreadWithWorktreesInput) =>
+    requestGuarded(ORCHESTRATION_V2_WS_METHODS.deleteThreadWithWorktrees, input),
+);
+
+export function worktreeDeletionList(
+  worktrees: ReadonlyArray<WorktreeReclamationCandidate>,
+): string {
+  return worktrees
+    .flatMap((worktree) => [
+      worktree.path,
+      ...worktree.checkouts.flatMap((checkout) => {
+        const branch = checkout.temporaryBranch ? checkout.branch : null;
+        return checkout.path === worktree.path
+          ? branch === null
+            ? []
+            : [`  ${branch}`]
+          : [`  ${checkout.path}${branch === null ? "" : ` (${branch})`}`];
+      }),
+    ])
+    .join("\n");
+}
+
+export function retainedWorktreePaths(
+  outcomes: ReadonlyArray<WorktreeReclamationOutcome>,
+  expected: ReadonlyArray<WorktreeReclamationCandidate>,
+): ReadonlyArray<string> {
+  return outcomes.flatMap((outcome) => {
+    if (outcome.status === "retained" || outcome.status === "skipped") return [outcome.path];
+    const branches = expected.find((entry) => entry.path === outcome.path)?.checkouts ?? [];
+    return outcome.branches.flatMap((branch) =>
+      branch.status === "retained" &&
+      branches.some(
+        (checkout) =>
+          checkout.temporaryBranch &&
+          checkout.repository === branch.repository &&
+          checkout.branch === branch.branch,
+      )
+        ? [`${branch.branch} (${branch.repository})`]
+        : [],
+    );
+  });
+}
 
 export type CloseGuestShareInput = ThreadCommandInput;
 export const closeGuestShare = Effect.fn("EnvironmentCommands.closeGuestShare")(function* (

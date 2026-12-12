@@ -255,6 +255,12 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
         return Atom.make((get) => get(state).removedAt);
       },
     }),
+    threadDeletionPreview: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:orchestration:thread-deletion-preview",
+      tag: ORCHESTRATION_V2_WS_METHODS.previewThreadDeletion,
+      staleTimeMs: 0,
+      idleTtlMs: 0,
+    }),
     threadFamily: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:thread-family-for-delete",
       tag: ORCHESTRATION_V2_WS_METHODS.getThreadFamily,

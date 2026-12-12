@@ -2,12 +2,14 @@ import { makeThreadShellFixture } from "../../test-fixtures";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   AuthOrchestrationOperateScope,
+  AuthSourceControlWriteScope,
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
   RunId,
   ThreadId,
   type ThreadTitleRegenerationOutcome,
+  type WorktreeReclamationCandidate,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
@@ -32,7 +34,10 @@ const state = vi.hoisted(() => ({
     environmentId: string;
     input: { threadId: string; orderKey?: string; snoozedUntil?: string; reason?: string };
   }[],
-  dialogs: [] as { onConfirm: () => void; onCancel?: () => void }[],
+  dialogs: [] as { onConfirm: () => void; onCancel?: () => void; message?: string }[],
+  cleanupEnabled: false,
+  preview: [] as WorktreeReclamationCandidate[],
+  previewRequests: [] as unknown[],
   alerts: [] as {
     title: string;
     buttons?: { text: string; onPress?: () => void }[];
@@ -55,6 +60,7 @@ vi.mock("react-native", () => ({
       state.alerts.push({ title, buttons }),
   },
 }));
+vi.mock("expo-crypto", () => ({ randomUUID: () => "cleanup-command" }));
 vi.mock("expo-haptics", () => ({
   impactAsync: async () => {},
   ImpactFeedbackStyle: { Light: "light" },
@@ -103,6 +109,7 @@ vi.mock("../../state/atom-registry", async () => {
                     [...state.scopes.keys()].map((environmentId) => [
                       environmentId,
                       {
+                        threadWorktreeReclamation: state.cleanupEnabled,
                         environment: {
                           capabilities: {
                             threadSettlement: true,
@@ -130,6 +137,15 @@ vi.mock("../../state/atom-registry", async () => {
     },
   };
 });
+vi.mock("../../state/orchestration", () => ({
+  orchestrationEnvironment: { threadDeletionPreview: "delete-preview" },
+}));
+vi.mock("../../state/use-atom-query-runner", () => ({
+  useAtomQueryRunner: () => async (request: unknown) => {
+    state.previewRequests.push(request);
+    return AsyncResult.success({ worktrees: state.preview });
+  },
+}));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (command: unknown) => command,
 }));
@@ -164,6 +180,7 @@ vi.mock("../../state/threads", () => ({
         "archive",
         "unarchive",
         "delete",
+        "deleteWithWorktrees",
         "settle",
         "unsettle",
         "snooze",
@@ -195,7 +212,15 @@ vi.mock("../../state/threads", () => ({
               ? state.titleOutcome
               : action === "unsettle"
                 ? state.unsettleValue
-                : undefined,
+                : action === "deleteWithWorktrees"
+                  ? {
+                      sequence: 1,
+                      threadIds: [ThreadId.make("archived-child")],
+                      worktrees: [
+                        { path: "/worktrees/archived-child", status: "retained", branches: [] },
+                      ],
+                    }
+                  : undefined,
           );
         },
       ]),
@@ -207,6 +232,12 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { composerDraftsAtom } from "../../state/use-composer-drafts";
 import { dismissThreadUndoNotice, readThreadUndoNotice } from "./thread-undo-notice";
 import { useThreadListActions } from "./useThreadListActions";
+
+function undoNotice() {
+  const current = readThreadUndoNotice();
+  if (current === null || current.action === "Cleanup") throw new Error("Expected an undo notice");
+  return current;
+}
 
 const primaryEnvironmentId = EnvironmentId.make("primary");
 const otherEnvironmentId = EnvironmentId.make("other");
@@ -251,6 +282,9 @@ beforeEach(() => {
   state.requests = [];
   state.shells = [];
   state.dialogs = [];
+  state.cleanupEnabled = false;
+  state.preview = [];
+  state.previewRequests = [];
   state.alerts = [];
   state.afterRequest = undefined;
   state.unsettleValue = undefined;
@@ -271,6 +305,40 @@ describe("thread list operation permissions", () => {
     );
 
     expect(state.requests).toEqual([]);
+  });
+
+  it("previews automatic removal and treats a kept worktree as a successful delete", async () => {
+    state.cleanupEnabled = true;
+    const thread = makeThread();
+    state.scopes.get(thread.environmentId)!.add(AuthSourceControlWriteScope);
+    state.preview = [
+      {
+        path: "/worktrees/archived-child",
+        automatic: true,
+        checkouts: [
+          {
+            path: "/worktrees/archived-child",
+            repository: "/repo",
+            head: "abc",
+            branch: "j3/child",
+            temporaryBranch: true,
+          },
+        ],
+      },
+    ];
+    await useThreadListActions().confirmDeleteThread(thread);
+    expect(state.previewRequests).toEqual([
+      {
+        environmentId: thread.environmentId,
+        input: { threadId: thread.id },
+      },
+    ]);
+    expect(state.dialogs[0]?.message).toContain("j3/child");
+    state.dialogs[0]?.onConfirm();
+    await vi.waitFor(() => expect(readThreadUndoNotice()).toMatchObject({ action: "Cleanup" }));
+    expect(state.requests.map((entry) => entry.action)).toEqual(["deleteWithWorktrees"]);
+    expect(state.dialogs).toHaveLength(1);
+    expect(state.alerts).toEqual([]);
   });
 
   it("rechecks permission after a retained delete confirmation, then clears the draft", async () => {
@@ -385,7 +453,7 @@ describe("thread action undo", () => {
       snoozedUntil: "2099-01-01T09:00:00.000Z",
     });
     expect(await useThreadListActions().settleThread(thread)).toBe(true);
-    const undo = readThreadUndoNotice()!.undo;
+    const undo = undoNotice().undo;
     expect(readThreadUndoNotice()?.action).toBe("Settled");
     await undo();
     await undo();
@@ -408,7 +476,7 @@ describe("thread action undo", () => {
     const thread = makeThread();
     await useThreadListActions().snoozeThread(thread, "2099-01-01T09:00:00.000Z");
     expect(readThreadUndoNotice()?.action).toBe("Snoozed");
-    await readThreadUndoNotice()!.undo();
+    await undoNotice().undo();
     expect(state.requests.at(-1)).toMatchObject({
       action: "unsnooze",
       environmentId: thread.environmentId,
@@ -426,7 +494,7 @@ describe("thread action undo", () => {
       });
       await useThreadListActions().unpinThread(thread);
       expect(readThreadUndoNotice()?.action).toBe("Unpinned");
-      await readThreadUndoNotice()!.undo();
+      await undoNotice().undo();
       // 2099 is the unexpired case; 2000 has long passed.
       const restoresSnooze = snoozedUntil === "2099-01-01T09:00:00.000Z";
       expect(state.requests.map(({ action }) => action)).toEqual(
@@ -457,7 +525,7 @@ describe("thread action undo", () => {
   it("expires undo after five seconds", async () => {
     vi.useFakeTimers();
     await useThreadListActions().unpinThread(makeThread());
-    const undo = readThreadUndoNotice()!.undo;
+    const undo = undoNotice().undo;
     vi.advanceTimersByTime(5_000);
     expect(readThreadUndoNotice()).toBeNull();
     await undo();
@@ -505,13 +573,13 @@ describe("bulk thread actions", () => {
     });
 
     expect(await actions.settleThreads([first, second])).toBe(2);
-    const notice = readThreadUndoNotice();
+    const notice = undoNotice();
     expect(notice).toMatchObject({ action: "Settled", count: 2 });
 
     // Invalidating the first thread via another settle/unsettle prevents bulk undo from reverting it.
     await actions.unsettleThread(first);
     state.requests = [];
-    await notice!.undo();
+    await notice.undo();
 
     expect(state.requests.map(({ action, input }) => `${action}:${input.threadId}`)).toEqual([
       "unsettle:t-2",
@@ -542,7 +610,7 @@ describe("bulk thread actions", () => {
     ).toBe(2);
     expect(readThreadUndoNotice()).toMatchObject({ action: "Snoozed", count: 2 });
     expect(state.alerts).toHaveLength(1);
-    await readThreadUndoNotice()!.undo();
+    await undoNotice().undo();
     expect(
       state.requests
         .filter(({ action }) => action === "unsnooze")
@@ -553,7 +621,7 @@ describe("bulk thread actions", () => {
     state.requests = [];
     expect(await actions.unpinThreads([allowedA, allowedB])).toBe(2);
     expect(readThreadUndoNotice()).toMatchObject({ action: "Unpinned", count: 2 });
-    await readThreadUndoNotice()!.undo();
+    await undoNotice().undo();
     expect(
       state.requests
         .filter(({ action }) => action === "pin")
@@ -653,7 +721,7 @@ describe("bulk thread actions", () => {
 
     expect(await actions.snoozeThreads([resnoozed, fresh], "2099-01-02T09:00:00.000Z")).toBe(2);
     state.requests = [];
-    await readThreadUndoNotice()!.undo();
+    await undoNotice().undo();
 
     expect(state.requests).toHaveLength(2);
     expect(state.requests).toEqual(
@@ -682,7 +750,7 @@ describe("bulk thread actions", () => {
     state.requests = [];
     state.failedAction = "snooze";
     state.failedMessage = `Thread ${resnoozed.id} snooze wake time ${priorSnooze} is not in the future.`;
-    await readThreadUndoNotice()!.undo();
+    await undoNotice().undo();
 
     expect(state.requests.map(({ action, input }) => `${action}:${input.threadId}`)).toEqual([
       "snooze:expiring-snooze",
@@ -710,7 +778,7 @@ describe("bulk thread actions", () => {
       "unpin:still-pinned",
     ]);
     state.requests = [];
-    await readThreadUndoNotice()!.undo();
+    await undoNotice().undo();
     expect(state.requests).toEqual([
       expect.objectContaining({
         action: "pin",
@@ -733,7 +801,7 @@ describe("bulk thread actions", () => {
       "settle:u-1",
     ]);
     state.requests = [];
-    await readThreadUndoNotice()!.undo();
+    await undoNotice().undo();
     expect(state.requests.map(({ action, input }) => `${action}:${input.threadId}`)).toEqual([
       "unsettle:u-1",
     ]);
@@ -778,7 +846,7 @@ describe("bulk thread actions", () => {
 
     // 2. Bulk snooze on A + C (with C still pending) retires A's Unpin claim while keeping B undoable.
     expect(await actions.unpinThreads([threadA, threadB])).toBe(2);
-    const unpinNotice = readThreadUndoNotice();
+    const unpinNotice = undoNotice();
     expect(unpinNotice).toMatchObject({ action: "Unpinned", count: 2 });
 
     let releaseSlowSnooze: (() => void) | undefined;
@@ -790,7 +858,7 @@ describe("bulk thread actions", () => {
     );
     const pendingSnooze = actions.snoozeThreads([threadA, threadC], "2099-01-01T09:00:00.000Z");
     state.requests = [];
-    await unpinNotice!.undo();
+    await unpinNotice.undo();
     expect(state.requests.map(({ action, input }) => `${action}:${input.threadId}`)).toEqual([
       "pin:race-b",
     ]);

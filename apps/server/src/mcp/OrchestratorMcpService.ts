@@ -38,6 +38,8 @@ import {
   type OrchestratorMcpTarget,
   type OrchestratorMcpTaskCancelInput,
   type OrchestratorMcpTaskCancelResult,
+  type OrchestratorMcpTaskCleanupInput,
+  type OrchestratorMcpTaskCleanupResult,
   type OrchestratorMcpUpdateScheduledTaskInput,
   type OrchestratorMcpListScheduledTasksInput,
   type ProjectId,
@@ -121,6 +123,7 @@ import {
   delegatedTaskRuns,
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
+import * as ThreadWorktreeCleanup from "../orchestration-v2/ThreadWorktreeCleanup.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
@@ -224,6 +227,10 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     taskId: NodeId,
   ) => Effect.Effect<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure>;
+  readonly cleanupTask: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpTaskCleanupInput,
+  ) => Effect.Effect<OrchestratorMcpTaskCleanupResult, OrchestratorMcpFailure>;
   readonly cancelTask: (
     scope: McpInvocationScope,
     input: OrchestratorMcpTaskCancelInput,
@@ -3465,6 +3472,35 @@ const make = Effect.gen(function* () {
             : restore(readTask(scope, taskId, false, true));
         }),
       );
+    }),
+    cleanupTask: Effect.fn("OrchestratorMcpService.cleanupTask")(function* (callerScope, input) {
+      yield* requireCapability(callerScope);
+      const scope = yield* requireThreadScope(callerScope, "task_cleanup");
+      const cleanup = yield* Effect.serviceOption(ThreadWorktreeCleanup.ThreadWorktreeCleanup);
+      if (Option.isNone(cleanup))
+        return yield* failure("orchestration_error", "Task workspace cleanup is unavailable.");
+      const worktree = yield* cleanup.value
+        .cleanTask({
+          ...input,
+          parentThreadId: scope.thread.threadId,
+        })
+        .pipe(
+          Effect.mapError((cause) =>
+            failure(
+              cause.reason === "task_not_found"
+                ? "task_not_found"
+                : cause.reason === "operation_failed"
+                  ? "orchestration_error"
+                  : "invalid_request",
+              cause.message,
+            ),
+          ),
+        );
+      return {
+        taskId: input.taskId,
+        worktree,
+        note: "The transcript remains readable. Explicitly resuming the child can restore its workspace.",
+      };
     }),
     taskStatus: Effect.fn("OrchestratorMcpService.taskStatus")(function* (callerScope, taskId) {
       const scope = yield* requireThreadScope(callerScope, "task_status");

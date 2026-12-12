@@ -272,22 +272,23 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
           .pipe(Effect.mapError(mapDatabaseError("save-server-config")));
       },
     ),
-    loadVcsRefs: Effect.fn("MobileEnvironmentCache.loadVcsRefs")((environmentId, cwd) =>
-      loadDecodedCache({
-        database,
-        environmentId,
-        kind: "vcs-refs",
-        cacheKey: cwd,
-        operation: "load-vcs-refs",
-        decode: decodeStoredVcsRefs,
-        select: (stored) =>
-          stored.environmentId === environmentId && stored.cwd === cwd
-            ? Option.some(stored.refs)
-            : Option.none(),
-      }),
+    loadVcsRefs: Effect.fn("MobileEnvironmentCache.loadVcsRefs")(
+      (environmentId, cwd, groupSubagentWorktrees) =>
+        loadDecodedCache({
+          database,
+          environmentId,
+          kind: "vcs-refs",
+          cacheKey: groupSubagentWorktrees ? `grouped:${cwd}` : cwd,
+          operation: "load-vcs-refs",
+          decode: decodeStoredVcsRefs,
+          select: (stored) =>
+            stored.environmentId === environmentId && stored.cwd === cwd
+              ? Option.some(stored.refs)
+              : Option.none(),
+        }),
     ),
     saveVcsRefs: Effect.fn("MobileEnvironmentCache.saveVcsRefs")(
-      function* (environmentId, cwd, refs) {
+      function* (environmentId, cwd, refs, groupSubagentWorktrees) {
         yield* waitUntilScrollIdle;
         const payload = yield* encodeStoredVcsRefs({
           schemaVersion: VCS_REFS_CACHE_SCHEMA_VERSION,
@@ -297,14 +298,23 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
         }).pipe(Effect.mapError((cause) => persistenceError("save-vcs-refs", cause)));
         yield* waitUntilScrollIdle;
         yield* database
-          .saveCache(environmentId, "vcs-refs", cwd, VCS_REFS_CACHE_SCHEMA_VERSION, payload)
+          .saveCache(
+            environmentId,
+            "vcs-refs",
+            groupSubagentWorktrees ? `grouped:${cwd}` : cwd,
+            VCS_REFS_CACHE_SCHEMA_VERSION,
+            payload,
+          )
           .pipe(Effect.mapError(mapDatabaseError("save-vcs-refs")));
       },
     ),
     removeVcsRefs: Effect.fn("MobileEnvironmentCache.removeVcsRefs")((environmentId, cwd) =>
       database
         .removeCache(environmentId, "vcs-refs", cwd)
-        .pipe(Effect.mapError(mapDatabaseError("remove-vcs-refs"))),
+        .pipe(
+          Effect.andThen(database.removeCache(environmentId, "vcs-refs", `grouped:${cwd}`)),
+          Effect.mapError(mapDatabaseError("remove-vcs-refs")),
+        ),
     ),
     clearVcsRefs: Effect.fn("MobileEnvironmentCache.clearVcsRefs")((environmentId) =>
       database

@@ -134,7 +134,6 @@ vi.mock("./useHandleNewThread", () => ({
 vi.mock("./useSettings", () => ({
   useClientSettings: (select: (settings: unknown) => unknown) =>
     select({
-      confirmThreadDelete: true,
       confirmThreadArchive: true,
       timestampFormat: "12-hour",
     }),
@@ -152,7 +151,7 @@ vi.mock("./useThreadActions", () => ({
         "pinThread",
         "confirmAndUnpinThread",
         "archiveThread",
-        "deleteThread",
+        "confirmAndDeleteThread",
       ].map((action) => [
         action,
         async () => {
@@ -189,6 +188,12 @@ beforeEach(() => {
 });
 
 describe("thread menu permissions", () => {
+  it("uses the shared delete confirmation for a permitted thread", async () => {
+    state.granted.add("secondary");
+    await createMenu().readMenu()?.run("delete");
+    expect(state.effects).toEqual(["confirmAndDeleteThread"]);
+  });
+
   it.each(["delete"] as const)("%s rechecks after the native menu closes", async (action) => {
     state.granted.add("secondary");
     const choice = deferred<ThreadActionMenuId | null>();

@@ -7,6 +7,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import { McpSchema } from "effect/ai";
 
+import type * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 
 /**
@@ -20,6 +21,9 @@ export class McpClientInput extends Context.Service<
     readonly request: Ref.Ref<McpSchema.InputRequired | undefined>;
     /** Where a thread's adapter finds what T3 Code asks through the thread's own client. */
     readonly sessions?: McpProviderSessions.McpProviderSessions["Service"] | undefined;
+    readonly requestMcpApproval?:
+      | Orchestrator.OrchestratorV2["Service"]["requestMcpApproval"]
+      | undefined;
   }
 >()("t3/mcp/McpClientInput") {}
 
@@ -82,9 +86,15 @@ export const answered = Effect.fn("McpClientInput.answered")(function* (key: str
   const context = Option.getOrUndefined(yield* Effect.serviceOption(McpSchema.McpRequestContext));
   const answer = context?.inputResponses?.[key];
   if (answer === undefined || context?.requestState === undefined) return undefined;
+  const requests = yield* threadRequests;
+  if (
+    requests !== undefined &&
+    !(yield* requests.sessions.areApprovalRequestsShown(requests.thread.providerInstanceId))
+  ) {
+    return undefined;
+  }
   const { state, id } = sentState(context.requestState);
   if (answer.action === "accept") return { state, answer: yield* accepted(id, state) };
-  const requests = yield* threadRequests;
   if (requests !== undefined && id !== undefined) {
     yield* requests.sessions.forgetApprovalRequest(requests.thread.threadId, id);
   }
@@ -92,7 +102,7 @@ export const answered = Effect.fn("McpClientInput.answered")(function* (key: str
 });
 
 /**
- * Asks the person behind the calling MCP client to approve `message`, by MCP elicitation.
+ * Asks the person to approve `message` in the thread or through MCP elicitation.
  * `state` names what is being approved: an answer counts only for the state it was given for,
  * so asking again with another state asks the person again.
  */
@@ -102,6 +112,21 @@ export const askApproval = Effect.fn("McpClientInput.askApproval")(function* (in
   readonly message: string;
   readonly pushHooks?: ProviderApprovalPushHooks;
 }): Effect.fn.Return<Approval> {
+  const pending = Option.getOrUndefined(yield* Effect.serviceOption(McpClientInput));
+  const requests = yield* threadRequests;
+  if (
+    requests !== undefined &&
+    !(yield* requests.sessions.areApprovalRequestsShown(requests.thread.providerInstanceId))
+  ) {
+    return yield* (
+      pending?.requestMcpApproval?.({
+        threadId: requests.thread.threadId,
+        providerInstanceId: requests.thread.providerInstanceId,
+        message: input.message,
+        ...(input.pushHooks === undefined ? {} : { pushHooks: input.pushHooks }),
+      }) ?? Effect.succeed("declined" as const)
+    );
+  }
   const context = Option.getOrUndefined(yield* Effect.serviceOption(McpSchema.McpRequestContext));
   const elicitation = context?.clientCapabilities.elicitation;
   // The request is a form. A client that names no mode takes forms; one naming only URLs does not.
@@ -113,8 +138,6 @@ export const askApproval = Effect.fn("McpClientInput.askApproval")(function* (in
     return "unavailable";
   }
   const params = { mode: "form", message: input.message, requestedSchema: consentForm } as const;
-  const pending = Option.getOrUndefined(yield* Effect.serviceOption(McpClientInput));
-  const requests = yield* threadRequests;
   // A thread's client hands its adapter the message and a server name to show. The request is
   // left with the thread's MCP session too, so the adapter knows T3 Code asked it and what it
   // names, and has where to leave the person's answer.
