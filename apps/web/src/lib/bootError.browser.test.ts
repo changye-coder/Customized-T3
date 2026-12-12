@@ -23,12 +23,10 @@ it("offers J3 Code releases and issue reporting when desktop startup fails", () 
 
   expect(shell.querySelector("h1")?.textContent).toBe("J3 Code failed to start");
   const links = [...shell.querySelectorAll("a")];
-  expect(links[0]?.href).toBe("https://github.com/changye-coder/Customized-T3/releases");
+  expect(links[0]?.href).toBe("https://github.com/changye-coder/J3-Code/releases");
   const issueHref = links[1]?.href;
   expect(issueHref).toBeDefined();
   const issue = new URL(issueHref!);
-  expect(issue.origin + issue.pathname).toBe(
-    "https://github.com/changye-coder/Customized-T3/issues/new",
-  );
+  expect(issue.origin + issue.pathname).toBe("https://github.com/changye-coder/J3-Code/issues/new");
   expect(issue.searchParams.get("title")).toBe("J3 Code failed to start");
 });
