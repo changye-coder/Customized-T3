@@ -12,14 +12,14 @@ const CJK_CHAR_RE =
   /[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/u;
 const WHITESPACE_CHAR_RE = /\s/u;
 
-const SLIDING_WINDOW_MS = 1_500;
-const MIN_WINDOW_SPAN_MS = 400;
+const SLIDING_WINDOW_MS = 1_000;
+const MIN_WINDOW_SPAN_MS = 250;
 const GENERATION_GAP_CAP_MS = 2_500;
-const STALE_LIVE_MS = 2_000;
+const STALE_LIVE_MS = 1_500;
 const MIN_PEAK_DURATION_MS = 600;
 const MIN_PEAK_TOKENS = 8;
 const MIN_AVG_DURATION_MS = 250;
-const SPARKLINE_SAMPLE_INTERVAL_MS = 250;
+const SPARKLINE_SAMPLE_INTERVAL_MS = 200;
 const MAX_SPARKLINE_POINTS = 24;
 const MAX_TRACKED_THREADS = 16;
 
@@ -47,8 +47,15 @@ interface TurnLiveState {
 interface CompletedTurnActiveMsCacheEntry {
   readonly itemCount: number;
   readonly maxUpdatedAtMs: number;
+  readonly startedAtMs: number | null;
   readonly completedAtMs: number | null;
-  readonly activeMs: number | null;
+  readonly durationParts: TurnDurationParts;
+}
+
+interface TurnDurationParts {
+  readonly mergedStreamableMs: number;
+  readonly wallModelMs: number | null;
+  readonly hasNonGenerationWork: boolean;
 }
 
 interface TurnSummaryCache {
@@ -277,62 +284,121 @@ function isNonGenerationWorkItem(item: OrchestrationV2TurnItem): boolean {
   );
 }
 
-function computeTurnActiveMsFromGroupedItems(
+function mergeIntervalRanges(intervals: Array<[number, number]>): Array<[number, number]> {
+  if (intervals.length === 0) return [];
+  intervals.sort((a, b) => a[0] - b[0]);
+  const merged: Array<[number, number]> = [];
+  let [currentStart, currentEnd] = intervals[0]!;
+  for (let index = 1; index < intervals.length; index += 1) {
+    const [start, end] = intervals[index]!;
+    if (start <= currentEnd) {
+      currentEnd = Math.max(currentEnd, end);
+    } else {
+      merged.push([currentStart, currentEnd]);
+      currentStart = start;
+      currentEnd = end;
+    }
+  }
+  merged.push([currentStart, currentEnd]);
+  return merged;
+}
+
+function intervalDuration(intervals: ReadonlyArray<[number, number]>): number {
+  return intervals.reduce((total, [start, end]) => total + end - start, 0);
+}
+
+function computeTurnDurationParts(
   turn: OrchestrationV2ProviderTurn,
   itemsForTurn: ReadonlyArray<OrchestrationV2TurnItem>,
-): number | null {
-  const intervals: Array<[number, number]> = [];
+): TurnDurationParts {
+  const streamableIntervals: Array<[number, number]> = [];
+  const nonGenerationIntervals: Array<[number, number]> = [];
   let hasNonGenerationWork = false;
+  const turnStartMs = turn.startedAt === null ? null : DateTime.toEpochMillis(turn.startedAt);
+  const turnEndMs = turn.completedAt === null ? null : DateTime.toEpochMillis(turn.completedAt);
 
   for (const item of itemsForTurn) {
-    if (getStreamableItemText(item) !== null) {
+    if (getStreamableItemText(item) !== null || isNonGenerationWorkItem(item)) {
+      const isStreamable = getStreamableItemText(item) !== null;
+      if (!isStreamable) hasNonGenerationWork = true;
       if (item.startedAt === null) continue;
-      const startMs = DateTime.toEpochMillis(item.startedAt);
+      let startMs = DateTime.toEpochMillis(item.startedAt);
       const endDateTime = item.completedAt ?? item.updatedAt;
-      const endMs = DateTime.toEpochMillis(endDateTime);
+      let endMs = DateTime.toEpochMillis(endDateTime);
+      if (turnStartMs !== null && turnEndMs !== null) {
+        startMs = Math.max(startMs, turnStartMs);
+        endMs = Math.min(endMs, turnEndMs);
+      }
       if (endMs > startMs) {
-        intervals.push([startMs, endMs]);
+        (isStreamable ? streamableIntervals : nonGenerationIntervals).push([startMs, endMs]);
       }
-    } else if (isNonGenerationWorkItem(item)) {
-      hasNonGenerationWork = true;
     }
   }
 
-  if (intervals.length > 0) {
-    intervals.sort((a, b) => a[0] - b[0]);
-    let mergedMs = 0;
-    let [currentStart, currentEnd] = intervals[0]!;
-    for (let index = 1; index < intervals.length; index += 1) {
-      const [start, end] = intervals[index]!;
-      if (start <= currentEnd) {
-        currentEnd = Math.max(currentEnd, end);
+  const mergedStreamable = mergeIntervalRanges(streamableIntervals);
+  const mergedNonGeneration = mergeIntervalRanges(nonGenerationIntervals);
+  const mergedStreamableMs = intervalDuration(mergedStreamable);
+  let nonGenPauseMs = 0;
+  let streamableIndex = 0;
+  for (const [workStart, workEnd] of mergedNonGeneration) {
+    let unstreamedMs = workEnd - workStart;
+    while (
+      streamableIndex < mergedStreamable.length &&
+      mergedStreamable[streamableIndex]![1] <= workStart
+    ) {
+      streamableIndex += 1;
+    }
+    let overlapIndex = streamableIndex;
+    while (overlapIndex < mergedStreamable.length) {
+      const [streamStart, streamEnd] = mergedStreamable[overlapIndex]!;
+      if (streamStart >= workEnd) break;
+      unstreamedMs -= Math.max(0, Math.min(workEnd, streamEnd) - Math.max(workStart, streamStart));
+      if (streamEnd <= workEnd) {
+        overlapIndex += 1;
       } else {
-        mergedMs += currentEnd - currentStart;
-        currentStart = start;
-        currentEnd = end;
+        break;
       }
     }
-    mergedMs += currentEnd - currentStart;
-    if (mergedMs >= MIN_AVG_DURATION_MS) {
-      return mergedMs;
-    }
+    streamableIndex = overlapIndex;
+    nonGenPauseMs += Math.max(0, unstreamedMs);
   }
 
-  if (!hasNonGenerationWork && turn.startedAt !== null && turn.completedAt !== null) {
-    const wallMs =
-      DateTime.toEpochMillis(turn.completedAt) - DateTime.toEpochMillis(turn.startedAt);
-    if (wallMs >= MIN_AVG_DURATION_MS) {
-      return wallMs;
-    }
+  const wallModelMs =
+    turnStartMs !== null && turnEndMs !== null && turnEndMs >= turnStartMs
+      ? Math.max(0, turnEndMs - turnStartMs - nonGenPauseMs)
+      : null;
+  return { mergedStreamableMs, wallModelMs, hasNonGenerationWork };
+}
+
+function resolveModelActiveMs(
+  turn: OrchestrationV2ProviderTurn,
+  parts: TurnDurationParts,
+  liveState: TurnLiveState | undefined,
+): number | null {
+  const completeLiveMs =
+    liveState?.observedFromStart && liveState.activeGenerationMs >= MIN_AVG_DURATION_MS
+      ? liveState.activeGenerationMs
+      : null;
+  if (parts.wallModelMs === null) {
+    return Math.max(parts.mergedStreamableMs, completeLiveMs ?? 0) || null;
   }
 
-  return null;
+  const hasExplicitZeroReasoning = turn.turnTokenUsage?.reasoningTokens === 0;
+  if (
+    hasExplicitZeroReasoning &&
+    !parts.hasNonGenerationWork &&
+    liveState?.observedFromStart &&
+    liveState.ttftMs !== null
+  ) {
+    const prefillDeductedMs = Math.max(0, parts.wallModelMs - liveState.ttftMs);
+    return Math.max(parts.mergedStreamableMs, completeLiveMs ?? 0, prefillDeductedMs) || null;
+  }
+  return Math.max(parts.wallModelMs, parts.mergedStreamableMs, completeLiveMs ?? 0) || null;
 }
 
 /**
- * Estimates active model-generation duration (ms) for a persisted turn by merging the
- * [startedAt, completedAt] intervals of its assistant_message, reasoning, and proposed_plan items,
- * excluding tool execution pauses. Falls back to wall-clock turn duration only when the turn had no tools.
+ * Estimates model-generation duration from the whole turn, subtracting non-generation work
+ * intervals except where they overlap streamable output.
  */
 export function computeHistoricalTurnActiveMs(
   turn: OrchestrationV2ProviderTurn,
@@ -344,7 +410,7 @@ export function computeHistoricalTurnActiveMs(
       itemsForTurn.push(item);
     }
   }
-  return computeTurnActiveMsFromGroupedItems(turn, itemsForTurn);
+  return resolveModelActiveMs(turn, computeTurnDurationParts(turn, itemsForTurn), undefined);
 }
 
 function getOrCreateTurnState(
@@ -655,10 +721,12 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
           }
         }
 
-        const resolveHistoricalActiveMs = (turn: OrchestrationV2ProviderTurn): number | null => {
+        const resolveDurationParts = (turn: OrchestrationV2ProviderTurn): TurnDurationParts => {
           const bucket = itemsByTurn.get(turn.id);
           const itemCount = bucket?.items.length ?? 0;
           const maxUpdatedAtMs = bucket?.maxUpdatedAtMs ?? 0;
+          const startedAtMs =
+            turn.startedAt !== null ? DateTime.toEpochMillis(turn.startedAt) : null;
           const completedAtMs =
             turn.completedAt !== null ? DateTime.toEpochMillis(turn.completedAt) : null;
 
@@ -668,20 +736,22 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
               cached !== undefined &&
               cached.itemCount === itemCount &&
               cached.maxUpdatedAtMs === maxUpdatedAtMs &&
+              cached.startedAtMs === startedAtMs &&
               cached.completedAtMs === completedAtMs
             ) {
-              return cached.activeMs;
+              return cached.durationParts;
             }
-            const computed = computeTurnActiveMsFromGroupedItems(turn, bucket?.items ?? []);
+            const computed = computeTurnDurationParts(turn, bucket?.items ?? []);
             state.completedTurnActiveMs.set(turn.id, {
               itemCount,
               maxUpdatedAtMs,
+              startedAtMs,
               completedAtMs,
-              activeMs: computed,
+              durationParts: computed,
             });
             return computed;
           }
-          return computeTurnActiveMsFromGroupedItems(turn, bucket?.items ?? []);
+          return computeTurnDurationParts(turn, bucket?.items ?? []);
         };
 
         let exactOutputSum = 0;
@@ -705,14 +775,7 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
             totalCompleteExactOutputTokens += completeExactOut;
 
             if (completeExactOut > 0) {
-              // Only trust live duration for whole-turn calibration when observed from turn start.
-              const completeLiveMs =
-                liveState !== undefined &&
-                liveState.observedFromStart &&
-                liveState.activeGenerationMs >= MIN_AVG_DURATION_MS
-                  ? liveState.activeGenerationMs
-                  : null;
-              const durationMs = completeLiveMs ?? resolveHistoricalActiveMs(turn);
+              const durationMs = resolveModelActiveMs(turn, resolveDurationParts(turn), liveState);
               if (durationMs !== null && durationMs >= MIN_AVG_DURATION_MS) {
                 exactOutputSum += completeExactOut;
                 exactDurationMsSum += durationMs;
@@ -720,6 +783,8 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
                 if (
                   Number.isFinite(turnRate) &&
                   turnRate > 0 &&
+                  durationMs >= MIN_PEAK_DURATION_MS &&
+                  completeExactOut >= MIN_PEAK_TOKENS &&
                   (maxHistoricalTurnRate === null || turnRate > maxHistoricalTurnRate)
                 ) {
                   maxHistoricalTurnRate = turnRate;

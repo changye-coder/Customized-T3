@@ -12135,7 +12135,7 @@
   "6e687fa32a578434": ["Avg ", ["avg"]],
   "9341ac4950c7f651": ["Peak ", ["peak"]],
   "2f039eeb68868398": "Speed",
-  "facf88748dbbf85e": ["Live speed: ~", ["rate"], " (1.5s window)"],
+  "cc8dac07342bd846": ["Live speed: ~", ["rate"], " (1s window)"],
   "d4087804625c6603": ["Average speed: ", ["rate"], " (exact)"],
   "68ba0a6b848a79ec": ["Average speed: ", ["rate"], " (est.)"],
   "d9015c889d956251": "Token throughput",

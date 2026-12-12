@@ -14,8 +14,8 @@ import {
 } from "./threadTokenMetrics.logic";
 import { UsageRow } from "./ThreadDetailsUsage";
 
-const NOTIFY_THROTTLE_MS = 200;
-const DECAY_TICK_MS = 300;
+const NOTIFY_THROTTLE_MS = 100;
+const DECAY_TICK_MS = 150;
 const MAX_FALLBACK_SNAPSHOTS = 16;
 
 const sharedTracker = createThreadTokenMetricsTracker();
@@ -162,6 +162,9 @@ function startSubscription(entry: SubscriptionEntry): void {
       (prev === null) !== (next === null) ||
       prev?.isStreaming !== next?.isStreaming ||
       prev?.averageIsExact !== next?.averageIsExact ||
+      prev?.totalOutputIsExact !== next?.totalOutputIsExact ||
+      (next?.totalOutputIsExact === true && prev?.totalOutputTokens !== next?.totalOutputTokens) ||
+      (prev?.averageTokPerSec === null) !== (next?.averageTokPerSec === null) ||
       prev?.cache?.turnCount !== next?.cache?.turnCount;
 
     const elapsed = nowMs - entry.lastNotifyAtMs;
@@ -377,7 +380,7 @@ export function ThreadDetailsTokenMetricsRows({
               <>
                 <span className="text-foreground">
                   {metrics.isStreaming && metrics.currentTokPerSec !== null
-                    ? gt`Live speed: ~${{ rate: formatTokenRate(metrics.currentTokPerSec) }} (1.5s window)`
+                    ? gt`Live speed: ~${{ rate: formatTokenRate(metrics.currentTokPerSec) }} (1s window)`
                     : avgFormatted !== null
                       ? metrics.averageIsExact
                         ? gt`Average speed: ${{ rate: avgFormatted }} (exact)`

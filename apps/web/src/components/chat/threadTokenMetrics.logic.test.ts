@@ -62,6 +62,7 @@ function makeCompleteUsage(fields: {
   readonly inputTokens: number;
   readonly outputTokens?: number;
   readonly cachedInputTokens?: number;
+  readonly reasoningTokens?: number;
   readonly localCommand?: true;
 }): TurnTokenUsage {
   return {
@@ -73,6 +74,7 @@ function makeCompleteUsage(fields: {
     ...(fields.cachedInputTokens !== undefined
       ? { cachedInputTokens: fields.cachedInputTokens }
       : {}),
+    ...(fields.reasoningTokens !== undefined ? { reasoningTokens: fields.reasoningTokens } : {}),
     ...(fields.localCommand !== undefined ? { localCommand: fields.localCommand } : {}),
   };
 }
@@ -408,16 +410,225 @@ describe("computeHistoricalTurnActiveMs", () => {
       }),
     ];
 
-    expect(computeHistoricalTurnActiveMs(turn, items)).toBe(5_000);
+    // The whole turn counts hidden generation time while removing only the tool interval
+    // that does not overlap visible output: 15s - (6s tool - 1.5s overlap) = 10.5s.
+    expect(computeHistoricalTurnActiveMs(turn, items)).toBe(10_500);
   });
 
-  it("falls back to wall-clock duration only when no tool calls occurred", () => {
+  it("subtracts bounded tool execution time from the whole turn", () => {
     const turn = makeProviderTurn("turn-wall", {
       startedAt: DateTime.makeUnsafe("2026-12-01T00:00:00.000Z"),
       completedAt: DateTime.makeUnsafe("2026-12-01T00:00:04.000Z"),
     });
     expect(computeHistoricalTurnActiveMs(turn, [])).toBe(4_000);
-    expect(computeHistoricalTurnActiveMs(turn, [makeCommandItem("t1", turn.id)])).toBeNull();
+    // The default tool interval (2s..8s) is clamped to the turn's 0s..4s interval.
+    expect(computeHistoricalTurnActiveMs(turn, [makeCommandItem("t1", turn.id)])).toBe(2_000);
+  });
+
+  it("counts hidden reasoning and tool-call generation while excluding tool execution pauses", () => {
+    const baseMs = Date.parse("2026-12-01T00:00:00.000Z");
+    const turn = makeProviderTurn("turn-codex-reasoning", {
+      startedAt: DateTime.makeUnsafe(baseMs),
+      completedAt: DateTime.makeUnsafe(baseMs + 66_300),
+      turnTokenUsage: {
+        ...makeCompleteUsage({ inputTokens: 20_000, outputTokens: 46_660 }),
+        reasoningTokens: 30_000,
+      },
+    });
+    const turnId = turn.id;
+    const items: ReadonlyArray<OrchestrationV2TurnItem> = [
+      makeAssistantItem("summary", turnId, "brief summary", {
+        startedAt: DateTime.makeUnsafe(baseMs + 31_500),
+        completedAt: DateTime.makeUnsafe(baseMs + 33_000),
+      }),
+      {
+        ...makeCommandItem("tool", turnId),
+        startedAt: DateTime.makeUnsafe(baseMs + 35_000),
+        completedAt: DateTime.makeUnsafe(baseMs + 43_000),
+        updatedAt: DateTime.makeUnsafe(baseMs + 43_000),
+      },
+      makeAssistantItem("final", turnId, "final reply", {
+        startedAt: DateTime.makeUnsafe(baseMs + 61_300),
+        completedAt: DateTime.makeUnsafe(baseMs + 66_300),
+      }),
+    ];
+    const tracker = createThreadTokenMetricsTracker();
+    const runningProjection = (summary: string, final: string, nowMs: number) =>
+      makeProjection({
+        providerTurns: [
+          makeProviderTurn("turn-codex-reasoning", {
+            status: "running",
+            startedAt: DateTime.makeUnsafe(baseMs),
+            completedAt: null,
+          }),
+        ],
+        turnItems: [
+          makeAssistantItem("summary", turnId, summary, {
+            status: "running",
+            startedAt: DateTime.makeUnsafe(baseMs + 31_500),
+            completedAt: null,
+            updatedAt: DateTime.makeUnsafe(nowMs),
+            streaming: true,
+          }),
+          {
+            ...makeCommandItem("tool", turnId),
+            status: "running",
+            startedAt: DateTime.makeUnsafe(baseMs + 35_000),
+            completedAt: null,
+            updatedAt: DateTime.makeUnsafe(nowMs),
+          },
+          makeAssistantItem("final", turnId, final, {
+            status: "running",
+            startedAt: DateTime.makeUnsafe(baseMs + 61_300),
+            completedAt: null,
+            updatedAt: DateTime.makeUnsafe(nowMs),
+            streaming: true,
+          }),
+        ],
+      });
+    tracker.observe("env:reasoning-tool", runningProjection("", "", baseMs), baseMs);
+    tracker.observe(
+      "env:reasoning-tool",
+      runningProjection("brief summary", "", baseMs + 31_500),
+      baseMs + 31_500,
+    );
+    tracker.observe(
+      "env:reasoning-tool",
+      runningProjection("brief summary!", "", baseMs + 33_000),
+      baseMs + 33_000,
+    );
+    tracker.observe(
+      "env:reasoning-tool",
+      runningProjection("brief summary!", "final reply", baseMs + 61_300),
+      baseMs + 61_300,
+    );
+    const snapshot = tracker.observe(
+      "env:reasoning-tool",
+      makeProjection({ providerTurns: [turn], turnItems: items }),
+      baseMs + 66_300,
+    );
+
+    // 66.3s turn - 8s tool execution = 58.3s; hidden reasoning and tool-argument
+    // generation gaps remain in the denominator, yielding about 800 tok/s.
+    const expectedRate = 46_660 / 58.3;
+    expect(snapshot?.averageIsExact).toBe(true);
+    expect(snapshot?.averageTokPerSec).toBeCloseTo(expectedRate, 3);
+    expect(snapshot?.ttftMs).toBe(31_500);
+    expect(snapshot?.peakIsExact).toBe(true);
+    expect(snapshot?.peakTokPerSec).toBeCloseTo(expectedRate, 3);
+  });
+
+  it("deducts prefill TTFT only when reasoningTokens is explicitly 0", () => {
+    const baseMs = Date.parse("2026-12-01T00:00:00.000Z");
+    const runScenario = (reasoningTokens: number | undefined, key: string) => {
+      const tracker = createThreadTokenMetricsTracker();
+      const turnId = ProviderTurnId.make(`turn-prefill-${key}`);
+      const turn = (status: "running" | "completed", text: string) =>
+        makeProjection({
+          providerTurns: [
+            makeProviderTurn(`turn-prefill-${key}`, {
+              status,
+              startedAt: DateTime.makeUnsafe(baseMs),
+              completedAt: status === "running" ? null : DateTime.makeUnsafe(baseMs + 10_000),
+              ...(status === "completed"
+                ? {
+                    turnTokenUsage: makeCompleteUsage({
+                      inputTokens: 2_000,
+                      outputTokens: 600,
+                      ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
+                    }),
+                  }
+                : {}),
+            }),
+          ],
+          turnItems: [
+            makeAssistantItem(`prefill-${key}`, turnId, text, {
+              status,
+              startedAt: DateTime.makeUnsafe(baseMs + (text.length > 0 ? 4_000 : 0)),
+              completedAt: status === "running" ? null : DateTime.makeUnsafe(baseMs + 10_000),
+              updatedAt: DateTime.makeUnsafe(baseMs + (text.length > 0 ? 6_000 : 0)),
+              streaming: status === "running",
+            }),
+          ],
+        });
+
+      tracker.observe(`env:prefill-${key}`, turn("running", ""), baseMs);
+      tracker.observe(`env:prefill-${key}`, turn("running", "first chunk"), baseMs + 4_000);
+      tracker.observe(
+        `env:prefill-${key}`,
+        turn("running", "first chunk and more"),
+        baseMs + 6_000,
+      );
+      return tracker.observe(
+        `env:prefill-${key}`,
+        turn("completed", "first chunk and more"),
+        baseMs + 10_000,
+      );
+    };
+
+    const explicitZero = runScenario(0, "zero");
+    expect(explicitZero?.ttftMs).toBe(4_000);
+    expect(explicitZero?.averageTokPerSec).toBeCloseTo(100, 4);
+
+    // When a provider omits reasoningTokens (undefined), keep the full turn wall time so
+    // unstreamed hidden thinking is never subtracted as pure prefill.
+    const unknownReasoning = runScenario(undefined, "unknown");
+    expect(unknownReasoning?.ttftMs).toBe(4_000);
+    expect(unknownReasoning?.averageTokPerSec).toBeCloseTo(60, 4);
+  });
+
+  it("does not let a tiny exact turn spike the historical peak", () => {
+    const baseMs = Date.parse("2026-12-01T00:00:00.000Z");
+    const turn = makeProviderTurn("turn-tiny", {
+      startedAt: DateTime.makeUnsafe(baseMs),
+      completedAt: DateTime.makeUnsafe(baseMs + 400),
+      turnTokenUsage: makeCompleteUsage({ inputTokens: 100, outputTokens: 100 }),
+    });
+    const snapshot = createThreadTokenMetricsTracker().observe(
+      "env:tiny",
+      makeProjection({ providerTurns: [turn] }),
+      baseMs + 400,
+    );
+    expect(snapshot?.averageTokPerSec).toBeCloseTo(250, 4);
+    expect(snapshot?.peakTokPerSec).toBeNull();
+    expect(snapshot?.peakIsExact).toBe(false);
+  });
+
+  it("pairs live estimated output only with visible streaming duration", () => {
+    const baseMs = Date.parse("2026-12-01T00:00:00.000Z");
+    const tracker = createThreadTokenMetricsTracker();
+    const turnId = ProviderTurnId.make("turn-live-estimated");
+    const buildRunning = (text: string) =>
+      makeProjection({
+        providerTurns: [
+          makeProviderTurn("turn-live-estimated", {
+            status: "running",
+            startedAt: DateTime.makeUnsafe(baseMs),
+            completedAt: null,
+          }),
+        ],
+        turnItems: [
+          makeAssistantItem("live-estimated", turnId, text, {
+            status: "running",
+            startedAt: DateTime.makeUnsafe(baseMs),
+            completedAt: null,
+            streaming: true,
+          }),
+        ],
+      });
+
+    tracker.observe("env:estimated", buildRunning(""), baseMs);
+    tracker.observe("env:estimated", buildRunning("a".repeat(40)), baseMs + 1_000);
+    const snapshot = tracker.observe(
+      "env:estimated",
+      buildRunning("a".repeat(100)),
+      baseMs + 3_000,
+    );
+
+    expect(snapshot?.averageIsExact).toBe(false);
+    expect(snapshot?.activeGenerationMs).toBe(2_000);
+    expect(snapshot?.totalOutputTokens).toBeCloseTo(estimateTextTokens("a".repeat(100)), 4);
+    expect(snapshot?.averageTokPerSec).toBeCloseTo((snapshot?.totalOutputTokens ?? 0) / 2, 4);
   });
 });
 
@@ -826,6 +1037,12 @@ describe("createThreadTokenMetricsTracker", () => {
             status: "completed",
             streaming: false,
           }),
+          {
+            ...makeCommandItem("tool-pause", turnId),
+            startedAt: DateTime.makeUnsafe(turnStartMs + 1_300),
+            completedAt: DateTime.makeUnsafe(turnStartMs + 5_000),
+            updatedAt: DateTime.makeUnsafe(turnStartMs + 5_000),
+          },
         ],
       }),
       turnStartMs + 6_000,
@@ -833,7 +1050,7 @@ describe("createThreadTokenMetricsTracker", () => {
 
     expect(settled?.isStreaming).toBe(false);
     expect(settled?.averageIsExact).toBe(true);
-    expect(settled?.averageTokPerSec).toBeCloseTo(120 / 1.2, 4);
+    expect(settled?.averageTokPerSec).toBeCloseTo(120 / 4, 4);
     expect(settled?.totalOutputTokens).toBe(120);
     expect(settled?.totalOutputIsExact).toBe(true);
     expect(settled?.cache?.latestHitRate).toBeCloseTo(0.85, 5);
