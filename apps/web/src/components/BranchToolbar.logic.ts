@@ -420,12 +420,14 @@ export function getBranchPickerItems(input: {
   normalizedQuery: string;
   createBranchItemValue?: string | null;
   checkoutPullRequestItemValue?: string | null;
+  showSubagentWorktrees?: boolean;
 }) {
   const sanitizedQuery = sanitizeNewRefName(input.normalizedQuery);
   const local: VcsRef[] = [];
   const remote: VcsRef[] = [];
+  const subagents: VcsRef[] = [];
   for (const branch of input.branches) {
-    (branch.isRemote === true ? remote : local).push(branch);
+    (branch.isRemote ? remote : branch.subagentWorktree ? subagents : local).push(branch);
   }
 
   const items: string[] = [];
@@ -448,10 +450,12 @@ export function getBranchPickerItems(input: {
   for (const [group, branches] of [
     ["local", local],
     ["remote", remote],
+    ["subagent", subagents],
   ] as const) {
     let hasHeading = false;
     for (const { name } of branches) {
       items.push(name);
+      if (group === "subagent" && !input.showSubagentWorktrees) continue;
       if (
         !refSearchMatches(name, input.normalizedQuery) &&
         !(
@@ -462,7 +466,7 @@ export function getBranchPickerItems(input: {
       ) {
         continue;
       }
-      if (!hasHeading) {
+      if (!hasHeading && group !== "subagent") {
         rows.push({ type: "heading", group });
         hasHeading = true;
       }

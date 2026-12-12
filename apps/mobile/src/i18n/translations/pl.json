@@ -1046,6 +1046,7 @@
   "15fbf832826c8bb5": ["Przełącz na ", ["mode"]],
   "1606ea78606fccb5": "Nigdy",
   "1650099f658e2d29": "Odpowiedz w pull requeście",
+  "16503ca348adc51d": "Te worktree oraz kwalifikujące się gałęzie tymczasowe również zostaną usunięte:",
   "1650e6f8bef29cb7": ["Skopiuj adresy URL ", ["count"], " obrazów"],
   "1651b2b4470b3502": "Czytanie na głos",
   "16527af12fd41976": "bottom tabs",
@@ -6392,6 +6393,7 @@
     ]
   ],
   "730db67b8fa5c1ac": [["label"], " · niedostępne"],
+  "731404fbfd290c26": "Próbowano wyczyścić worktree zadania oddelegowanego",
   "731eb6db78ec1eeb": "Uruchamiaj każde żądanie",
   "732147fca729ea83": "Utwórz zadanie",
   "732a89aba392f0e2": "Relay nadał nieoczekiwane zakresy tokena dostępu DPoP.",
@@ -7060,6 +7062,7 @@
   "7d0b5223ec4c79e0": "Połącz ponownie, aby usunąć tę gałąź.",
   "7d35634b7d263808": "Ten wątek nie ma gotowych diffów tur, a diff worktree jest pusty.",
   "7d57a302bcf7ca5d": "Switching…",
+  "7d58e5f634b25c81": "Wyczyść worktree zadania oddelegowanego",
   "7d58eea9b7b3617b": "Nie udało się zsynchronizować danych środowiska.",
   "7d74a624fd65f8a2": "Przytrzymaj, aby skopiować.",
   "7d81dfc4935197f7": "Obserwuj zmiany",
@@ -10498,6 +10501,7 @@
       }
     ]
   ],
+  "b051913a8780f73b": "Wyczyszczono worktree zadania oddelegowanego",
   "b06180a9433ec7bc": "Powiadomienia niedostępne",
   "b069ded57ef01684": "Przejrzyj teksty wprowadzenia",
   "b081c01918943e5b": "Nie udało się skopiować linku PR",
@@ -10515,6 +10519,7 @@
       }
     ]
   ],
+  "b09a0395c315a990": "Usuń z worktree",
   "b09ad1ea73a1d76c": "Najnowsze",
   "b0a1dc7cdfcb3222": "Obsługa załączników serwera wciąż się ładuje.",
   "b0a2aea74890dbd9": "Środowisko niedostępne",
@@ -12050,6 +12055,7 @@
   "cdb305d7c5065a39": "Wątek",
   "cdc0f1dd80a50702": "Nierozwiązane",
   "cddc988a3dec56bf": "Używa najnowszego commita śledzonej zdalnej gałęzi gałęzi bazowej, nawet jeśli jej nazwa się różni. W przeciwnym razie używa gałęzi o tej samej nazwie w origin. Używa Twojej lokalnej gałęzi, jeśli tej zdalnej gałęzi brakuje.",
+  "cde9c8727d3b0cd5": "Usuń tylko wątki",
   "ce1b5bbd4fb7b003": "Przeglądy",
   "ce2136b36f87b655": "Połącz to środowisko, aby zmienić jego ustawienia.",
   "ce252445ae0cc578": "Użycie aktualne",
@@ -12220,6 +12226,7 @@
   ],
   "cfda2965d282afc2": ["Gałąź: ", ["branch"]],
   "cfe4a7be59986805": ["Punkt ", ["position"], ": ", ["title"]],
+  "cff331f2d4f6354c": "Wątek usunięty. Niektóre worktree lub gałęzie zostały zachowane.",
   "d0014927278c92ef": "Źródło",
   "d01cbbcbbb3545c6": "Przenieś w górę",
   "d026e4c5624bd14c": ["Przypnij ", ["title"]],
@@ -12448,6 +12455,7 @@
   "d37430d49c7b81e2": "Przydzieleni",
   "d374555bd90eaa78": "Starting clone…",
   "d3763974939986f2": "procent",
+  "d376630fb180534d": "Usunąć również te worktree i kwalifikujące się gałęzie tymczasowe?",
   "d38572763ff761a9": "Podgląd urządzenia zatrzymał się nieoczekiwanie.",
   "d386d27d93fd803a": ["Przypnij ", ["environment"]],
   "d39f4427827563b3": "Wczytaj więcej",
@@ -13156,6 +13164,7 @@
   ],
   "dda0b75fc5854fda": "Usuń",
   "dda9fdfd76d93cca": ["Działa od ", ["elapsed"], "s"],
+  "ddb06d5333c88a79": ["Drzewa robocze podagentów (", ["count"], ")"],
   "ddb7e6f8ce99e657": "Tylko ktoś, kto może uruchamiać agentów na tej maszynie, może go wysłać lub odrzucić.",
   "ddc0929c7efc970d": "Uruchom wymianę ponownie",
   "de082c52595ec918": "ukryj karty",

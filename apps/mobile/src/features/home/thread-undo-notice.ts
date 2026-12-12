@@ -14,7 +14,8 @@ type UndoNotice = {
   readonly undo: () => Promise<void>;
 };
 
-let notice: UndoNotice | null = null;
+type ThreadNotice = UndoNotice | { readonly action: "Cleanup"; readonly message: string };
+let notice: ThreadNotice | null = null;
 let latestPublishedSequence = 0;
 let expiry: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
@@ -31,12 +32,13 @@ export function dismissThreadUndoNotice() {
   const previous = notice;
   notice = null;
   clearTimeout(expiry);
-  previous?.claim.finish();
+  if (previous !== null && previous.action !== "Cleanup") previous.claim.finish();
   notify();
 }
 
 ThreadUndo.subscribe(() => {
-  if (notice !== null && !notice.claim.isCurrent()) dismissThreadUndoNotice();
+  if (notice !== null && notice.action !== "Cleanup" && !notice.claim.isCurrent())
+    dismissThreadUndoNotice();
 });
 
 export function showThreadUndoNotice(options: UndoNotice) {
@@ -51,11 +53,24 @@ export function showThreadUndoNotice(options: UndoNotice) {
     ...options,
     sequence,
     undo: async () => {
-      if (notice?.claim !== options.claim || !options.claim.isCurrent()) return;
+      if (
+        notice === null ||
+        notice.action === "Cleanup" ||
+        notice.claim !== options.claim ||
+        !options.claim.isCurrent()
+      )
+        return;
       dismissThreadUndoNotice();
       await options.undo();
     },
   };
+  notify();
+  expiry = setTimeout(dismissThreadUndoNotice, 5_000);
+}
+
+export function showThreadCleanupNotice(message: string) {
+  dismissThreadUndoNotice();
+  notice = { action: "Cleanup", message };
   notify();
   expiry = setTimeout(dismissThreadUndoNotice, 5_000);
 }

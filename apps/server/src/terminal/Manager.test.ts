@@ -64,6 +64,7 @@ import {
   ThreadWorktreeRestore,
 } from "../workspace/restoreMissingWorktree.ts";
 import { layerNoTaskFolders } from "../orchestration-v2/ProviderTurnStartService.testkit.ts";
+import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
 import { terminalOutputStream } from "./OutputProtocol.ts";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
@@ -662,6 +663,8 @@ it.layer(
                 } as VcsDriverRegistry.VcsDriverHandle),
             }),
             Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+            Layer.mock(TaskFolderStore.TaskFolderStore)({}),
             // Stands in for commit message generation and `git push`.
             Layer.mock(GitManager.GitManager)({
               runStackedAction: () =>

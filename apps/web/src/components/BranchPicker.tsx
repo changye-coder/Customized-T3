@@ -1,6 +1,7 @@
 import { useLegendListRef } from "~/hooks/useLegendListRef";
-import type { VcsRef } from "@t3tools/contracts";
+import { trimAsciiWhitespace, type VcsRef } from "@t3tools/contracts";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { T, useGT } from "gt-react";
 
@@ -19,10 +20,15 @@ import {
   ComboboxStatus,
 } from "./ui/combobox";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
-import type { getBranchPickerItems } from "./BranchToolbar.logic";
+import { getBranchPickerItems } from "./BranchToolbar.logic";
+import { Button } from "./ui/button";
 
 export function BranchPicker({
-  options: { items, filteredItems, rows, rowIndexByOption },
+  branches,
+  createBranchItemValue = null,
+  checkoutPullRequestItemValue = null,
+  subagentWorktreeCount,
+  selectedSubagentWorktree,
   value,
   query,
   onQueryChange,
@@ -41,7 +47,11 @@ export function BranchPicker({
   getItemType,
   children,
 }: {
-  options: ReturnType<typeof getBranchPickerItems>;
+  branches: ReadonlyMap<string, VcsRef>;
+  createBranchItemValue?: string | null;
+  checkoutPullRequestItemValue?: string | null;
+  subagentWorktreeCount: number;
+  selectedSubagentWorktree: boolean;
   value: string | null;
   query: string;
   onQueryChange: (value: string) => void;
@@ -61,6 +71,22 @@ export function BranchPicker({
   children: ReactNode;
 }) {
   const gt = useGT();
+  const normalizedQuery = trimAsciiWhitespace(query).toLowerCase();
+  const autoExpanded = normalizedQuery.length > 0 || selectedSubagentWorktree;
+  const [expansion, setExpansion] = useState<{ autoExpanded: boolean; expanded: boolean } | null>(
+    null,
+  );
+  if (expansion !== null && (!open || expansion.autoExpanded !== autoExpanded)) {
+    setExpansion(null);
+  }
+  const expanded = expansion?.autoExpanded === autoExpanded ? expansion.expanded : autoExpanded;
+  const { items, filteredItems, rows, rowIndexByOption } = getBranchPickerItems({
+    branches: branches.values(),
+    normalizedQuery,
+    createBranchItemValue,
+    checkoutPullRequestItemValue,
+    showSubagentWorktrees: expanded,
+  });
   const highlightedValueRef = useRef<string | null>(null);
   const startFromOriginSwitchId = useId();
   const handleOpenChange = (nextOpen: boolean) => {
@@ -130,7 +156,7 @@ export function BranchPicker({
           }}
         />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {!isLoadingRefs ? (
+          {!isLoadingRefs && (normalizedQuery.length > 0 || subagentWorktreeCount === 0) ? (
             <ComboboxEmpty>
               <T>No refs found.</T>
             </ComboboxEmpty>
@@ -177,6 +203,31 @@ export function BranchPicker({
               />
             </ComboboxListVirtualized>
           </div>
+          {subagentWorktreeCount > 0 || hasNextPage ? (
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 px-2 pb-1">
+              {subagentWorktreeCount > 0 ? (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  aria-expanded={expanded}
+                  onClick={() => setExpansion({ autoExpanded, expanded: !expanded })}
+                >
+                  {expanded ? <ChevronDownIcon aria-hidden /> : <ChevronRightIcon aria-hidden />}
+                  {gt`Subagent worktrees (${{ count: subagentWorktreeCount }})`}
+                </Button>
+              ) : null}
+              {hasNextPage ? (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  disabled={isFetchingNextPage}
+                  onClick={fetchNextBranchPage}
+                >
+                  {gt`Load more`}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
           {originControl ? (
             <SharedTooltipTrigger
               render={

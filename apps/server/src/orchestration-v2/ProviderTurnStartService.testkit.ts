@@ -21,6 +21,7 @@ import * as Layer from "effect/Layer";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
+import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 
 // No project in these tests tracks a repository, so no thread works in a task folder.
 export const layerNoTaskFolders = Layer.mock(TaskFolders.TaskFolders)({
@@ -63,6 +64,7 @@ export const layerRealGit = GitWorkflow.layer.pipe(
       Layer.mock(ProviderRegistry.ProviderRegistry)({}),
       Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({}),
       Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+      Layer.mock(TaskFolderStore.TaskFolderStore)({}),
       Layer.mock(ProjectStore.ProjectStoreV2)({}),
       Layer.mock(PullRequestService.PullRequestService)({}),
       ServerSettings.layerTest(),

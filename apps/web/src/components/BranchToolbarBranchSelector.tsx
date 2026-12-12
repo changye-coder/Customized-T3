@@ -34,7 +34,7 @@ import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
 import { writeTextToClipboard } from "../hooks/useCopyToClipboard";
 import { readLocalApi } from "../localApi";
 import { useOpenPrLink } from "../lib/openPullRequestLink";
-import { usePaginatedBranches } from "../state/queries";
+import { useBranchRef, usePaginatedBranches } from "../state/queries";
 import { useProjectClone } from "../state/projectClones";
 import { readThreadShell, useProject, useQuietThreadShell } from "../state/entities";
 import { useEnvironmentQuery } from "../state/query";
@@ -53,7 +53,6 @@ import { useComposerMenuProps } from "./chat/composerEventScope";
 import {
   type BranchHold,
   deriveLocalBranchNameFromRemoteRef,
-  getBranchPickerItems,
   isBranchHoldCurrent,
   isWorktreeChangeBlocked,
   resolveBranchTriggerLabel,
@@ -296,6 +295,7 @@ export function BranchToolbarBranchSelector({
     {
       environmentId,
       cwd: shouldLoadBranches ? branchCwd : null,
+      groupSubagentWorktrees: true,
       // Substring search needs sanitized names to detect new-branch collisions; refs cannot contain ASCII
       // spaces.
       query: sanitizeNewRefName(trimmedBranchQuery),
@@ -304,7 +304,6 @@ export function BranchToolbarBranchSelector({
   );
   const refs = branchRefState.refs;
   const branchByName = new Map(refs.map((refName) => [refName.name, refName] as const));
-  const normalizedBranchQuery = trimmedBranchQuery.toLowerCase();
   const prReference = parsePullRequestReference(trimmedBranchQuery);
   const isSelectingWorktreeBase =
     effectiveEnvMode === "worktree" && !envLocked && !activeWorktreePath;
@@ -329,17 +328,9 @@ export function BranchToolbarBranchSelector({
   const canCreateBranch =
     canChangeThreadBranch && !isSelectingWorktreeBase && trimmedBranchQuery.length > 0;
   const newRefName = sanitizeNewRefName(trimmedBranchQuery);
-  const hasExactBranchMatch = branchByName.has(newRefName);
   const createBranchItemValue = canCreateBranch
     ? `__create_new_branch__:${trimmedBranchQuery}`
     : null;
-  const pickerCreateBranchItemValue = hasExactBranchMatch ? null : createBranchItemValue;
-  const branchPickerItems = getBranchPickerItems({
-    branches: branchByName.values(),
-    normalizedQuery: normalizedBranchQuery,
-    createBranchItemValue: pickerCreateBranchItemValue,
-    checkoutPullRequestItemValue,
-  });
   const hasNextPage =
     branchRefState.data?.nextCursor !== null && branchRefState.data?.nextCursor !== undefined;
   const isFetchingNextPage = branchRefState.isFetchingNextPage;
@@ -373,33 +364,18 @@ export function BranchToolbarBranchSelector({
   const listedActiveBranch =
     resolvedActiveBranch === null ? null : (branchByName.get(resolvedActiveBranch) ?? null);
   const needsRemoteBranchCheck =
-    branchCwd !== null &&
-    resolvedActiveBranch !== null &&
-    listedActiveBranch === null &&
-    effectiveEnvMode === "worktree" &&
-    !activeWorktreePath &&
-    startFromOrigin;
-  const activeBranchRefQuery = useEnvironmentQuery(
-    needsRemoteBranchCheck
-      ? vcsEnvironment.listRefs({
-          environmentId,
-          input: {
-            cwd: branchCwd,
-            query: resolvedActiveBranch,
-            limit: 10,
-          },
-        })
-      : null,
+    effectiveEnvMode === "worktree" && !activeWorktreePath && startFromOrigin;
+  const queriedActiveBranch = useBranchRef(
+    environmentId,
+    isBranchMenuOpen || needsRemoteBranchCheck ? branchCwd : null,
+    listedActiveBranch === null ? resolvedActiveBranch : null,
   );
-  const queriedActiveBranch = activeBranchRefQuery.data?.refs.find(
-    (refName) => refName.name === resolvedActiveBranch,
-  );
-  const resolvedActiveBranchIsRemote =
-    listedActiveBranch !== null
-      ? listedActiveBranch.isRemote === true
-      : queriedActiveBranch
-        ? queriedActiveBranch.isRemote === true
-        : null;
+  const activeBranchRef = listedActiveBranch ?? queriedActiveBranch;
+  if (activeBranchRef?.subagentWorktree && listedActiveBranch === null) {
+    branchByName.set(activeBranchRef.name, activeBranchRef);
+  }
+  const subagentWorktreeCount = branchRefState.data?.subagentWorktreeCount ?? 0;
+  const resolvedActiveBranchIsRemote = activeBranchRef ? activeBranchRef.isRemote === true : null;
   const [isBranchActionPending, startBranchActionTransition] = useTransition();
   const totalBranchCount = branchRefState.data?.totalCount ?? 0;
   const branchStatusText = branchRefState.isLoadingFirstPage
@@ -680,9 +656,22 @@ export function BranchToolbarBranchSelector({
     });
   };
 
+  const needsDefaultBaseLookup =
+    isSelectingWorktreeBase &&
+    !activeThreadBranch &&
+    trimmedBranchQuery.length === 0 &&
+    subagentWorktreeCount > 0 &&
+    !refs.some((ref) => ref.isDefault);
+  const defaultBaseRefs = useEnvironmentQuery(
+    needsDefaultBaseLookup && branchCwd !== null
+      ? vcsEnvironment.listRefs({ environmentId, input: { cwd: branchCwd, limit: 2 } })
+      : null,
+  );
   const worktreeBaseBranchCandidate = isInitialBranchesLoadPending
     ? null
-    : resolveDefaultWorktreeBaseBranch(refs);
+    : resolveDefaultWorktreeBaseBranch(
+        needsDefaultBaseLookup ? (defaultBaseRefs.data?.refs ?? []) : refs,
+      );
 
   const projectCloneDone = useProjectClone(activeProjectRef)?.phase === "done";
   const refreshStaleRefs = useEffectEvent(() => {
@@ -888,7 +877,15 @@ export function BranchToolbarBranchSelector({
 
   return (
     <BranchPicker
-      options={branchPickerItems}
+      branches={branchByName}
+      createBranchItemValue={branchByName.has(newRefName) ? null : createBranchItemValue}
+      checkoutPullRequestItemValue={checkoutPullRequestItemValue}
+      subagentWorktreeCount={
+        trimmedBranchQuery.length === 0 && activeBranchRef?.subagentWorktree
+          ? Math.max(subagentWorktreeCount, 1)
+          : subagentWorktreeCount
+      }
+      selectedSubagentWorktree={activeBranchRef?.subagentWorktree === true}
       open={isBranchMenuOpen}
       onOpenChange={handleOpenChange}
       onSelectItem={selectPickerItem}

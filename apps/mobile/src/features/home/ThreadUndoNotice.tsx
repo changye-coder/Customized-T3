@@ -100,12 +100,13 @@ export function ThreadUndoNotice(props: {
     const height = measuredHeight ?? pillHeight.current;
     props.onClearanceChange(height === null ? 0 : bottom + height + 8);
   };
-  const noticeCount = notice?.count ?? 1;
+  const undoNotice = notice?.action === "Cleanup" ? null : notice;
+  const noticeCount = undoNotice?.count ?? 1;
   const undoMessage =
-    notice === null
+    undoNotice === null
       ? ""
       : noticeCount > 1
-        ? notice.action === "Settled"
+        ? undoNotice.action === "Settled"
           ? gt`${plural(
               { count: noticeCount },
               {
@@ -113,7 +114,7 @@ export function ThreadUndoNotice(props: {
                 other: part`Settled ${{ count: noticeCount }} threads`,
               },
             )}`
-          : notice.action === "Snoozed"
+          : undoNotice.action === "Snoozed"
             ? gt`${plural(
                 { count: noticeCount },
                 {
@@ -128,9 +129,9 @@ export function ThreadUndoNotice(props: {
                   other: part`Unpinned ${{ count: noticeCount }} threads`,
                 },
               )}`
-        : notice.action === "Settled"
+        : undoNotice.action === "Settled"
           ? gt`Settled thread`
-          : notice.action === "Snoozed"
+          : undoNotice.action === "Snoozed"
             ? gt`Snoozed thread`
             : gt`Unpinned thread`;
   return (
@@ -163,13 +164,17 @@ export function ThreadUndoNotice(props: {
         />
       ) : (
         <Toast
-          message={undoMessage}
-          action={{
-            label: gt`Undo`,
-            onPress: () => {
-              void notice.undo();
-            },
-          }}
+          message={notice.action === "Cleanup" ? notice.message : undoMessage}
+          {...(notice.action === "Cleanup"
+            ? {}
+            : {
+                action: {
+                  label: gt`Undo`,
+                  onPress: () => {
+                    void notice.undo();
+                  },
+                },
+              })}
           dismissMode="swipe"
           onDismiss={() => {
             // A newer action can replace the notice while the swipe is animating out.

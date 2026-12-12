@@ -1011,6 +1011,7 @@
   "15fbf832826c8bb5": ["Switch to ", ["mode"]],
   "1606ea78606fccb5": "Never",
   "1650099f658e2d29": "Respond on a pull request",
+  "16503ca348adc51d": "These worktrees and eligible temporary branches will also be removed:",
   "1650e6f8bef29cb7": ["Copy ", ["count"], " Image URLs"],
   "1651b2b4470b3502": "Reading aloud",
   "16527af12fd41976": "bottom tabs",
@@ -5980,6 +5981,7 @@
     ]
   ],
   "730db67b8fa5c1ac": [["label"], " · unavailable"],
+  "731404fbfd290c26": "Tried to clean up delegated task worktree",
   "731eb6db78ec1eeb": "Run every request",
   "732147fca729ea83": "Create task",
   "732a89aba392f0e2": "Relay granted unexpected DPoP access token scopes.",
@@ -6578,6 +6580,7 @@
   "7d0b5223ec4c79e0": "Reconnect to delete this branch.",
   "7d35634b7d263808": "This thread has no ready turn diffs and the worktree diff is empty.",
   "7d57a302bcf7ca5d": "Switching…",
+  "7d58e5f634b25c81": "Clean up a delegated task worktree",
   "7d58eea9b7b3617b": "Could not synchronize environment data.",
   "7d74a624fd65f8a2": "Long press to copy.",
   "7d81dfc4935197f7": "Watch for changes",
@@ -9652,6 +9655,7 @@
       }
     ]
   ],
+  "b051913a8780f73b": "Cleaned up delegated task worktree",
   "b06180a9433ec7bc": "Notifications unavailable",
   "b069ded57ef01684": "Review the onboarding copy",
   "b081c01918943e5b": "Failed to copy PR link",
@@ -9667,6 +9671,7 @@
       }
     ]
   ],
+  "b09a0395c315a990": "Delete with worktrees",
   "b09ad1ea73a1d76c": "Newest",
   "b0a1dc7cdfcb3222": "Server attachment support is still loading.",
   "b0a2aea74890dbd9": "Environment unavailable",
@@ -11069,6 +11074,7 @@
   "cdb305d7c5065a39": "Thread",
   "cdc0f1dd80a50702": "Unresolved",
   "cddc988a3dec56bf": "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.",
+  "cde9c8727d3b0cd5": "Delete threads only",
   "ce1b5bbd4fb7b003": "Reviews",
   "ce2136b36f87b655": "Connect this environment to change its settings.",
   "ce252445ae0cc578": "Usage up to date",
@@ -11229,6 +11235,7 @@
   ],
   "cfda2965d282afc2": ["Branch: ", ["branch"]],
   "cfe4a7be59986805": ["Stop ", ["position"], ": ", ["title"]],
+  "cff331f2d4f6354c": "Thread deleted. Some worktrees or branches were kept.",
   "d0014927278c92ef": "Source",
   "d01cbbcbbb3545c6": "Move up",
   "d026e4c5624bd14c": ["Pin ", ["title"]],
@@ -11419,6 +11426,7 @@
   "d37430d49c7b81e2": "Assignees",
   "d374555bd90eaa78": "Starting clone…",
   "d3763974939986f2": "percent",
+  "d376630fb180534d": "Also remove these worktrees and eligible temporary branches?",
   "d38572763ff761a9": "Device viewer stopped unexpectedly.",
   "d386d27d93fd803a": ["Pin ", ["environment"]],
   "d39f4427827563b3": "Load more",
@@ -12052,6 +12060,7 @@
   ],
   "dda0b75fc5854fda": "Delete",
   "dda9fdfd76d93cca": ["Running for ", ["elapsed"], "s"],
+  "ddb06d5333c88a79": ["Subagent worktrees (", ["count"], ")"],
   "ddb7e6f8ce99e657": "Only someone who can run agents on this machine can send or decline it.",
   "ddc0929c7efc970d": "Restart turn",
   "de082c52595ec918": "hide tabs",

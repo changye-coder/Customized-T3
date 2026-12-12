@@ -702,6 +702,13 @@ export interface ProjectionStoreV2Shape {
     ReadonlyArray<{ readonly threadId: ThreadId; readonly parentThreadId: ThreadId }>,
     ProjectionStoreV2Error
   >;
+  readonly getDelegatedWorktreeBinding: (
+    parentThreadId: ThreadId,
+    childThreadId: ThreadId,
+  ) => Effect.Effect<
+    { readonly path: string; readonly branch: string } | null,
+    ProjectionStoreV2Error
+  >;
   readonly hasPendingDelegatedCompletion: (
     childThreadId: ThreadId,
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
@@ -757,6 +764,10 @@ export interface ProjectionStoreV2Shape {
   ) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, ProjectionStoreV2Error>;
   readonly listActiveSubagentThreadIds: () => Effect.Effect<
     ReadonlyArray<ThreadId>,
+    ProjectionStoreV2Error
+  >;
+  readonly listIsolatedSubagentWorktreePaths: () => Effect.Effect<
+    ReadonlyArray<string>,
     ProjectionStoreV2Error
   >;
   /** Threads that are not deleted, archived ones included. */
@@ -8161,6 +8172,31 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         ),
         Effect.mapError(controlReadError(threadId)),
       );
+    const getDelegatedWorktreeBinding: ProjectionStoreV2Shape["getDelegatedWorktreeBinding"] =
+      Effect.fn("ProjectionStore.getDelegatedWorktreeBinding")((parentThreadId, childThreadId) =>
+        sql<{ readonly path: string | null; readonly branch: string | null }>`
+          SELECT json_extract(placement.payload_json, '$.worktreePath') AS path,
+            json_extract(placement.payload_json, '$.branch') AS branch
+          FROM orchestration_v2_projection_context_transfers spawn
+          JOIN orchestration_v2_projection_runs run ON run.run_id = spawn.target_run_id
+          JOIN orchestration_events created ON created.stream_id = spawn.target_thread_id
+            AND created.event_type = 'thread.created' AND created.application_event_version = 2
+            AND created.aggregate_kind = 'thread'
+          JOIN orchestration_events placement ON placement.stream_id = created.stream_id
+            AND placement.command_id IN (created.command_id || ':workspace', created.command_id || ':branch-rename')
+            AND placement.event_type = 'thread.metadata-updated' AND placement.application_event_version = 2
+          WHERE spawn.source_thread_id = ${parentThreadId}
+            AND spawn.target_thread_id = ${childThreadId}
+            AND spawn.type = 'subagent_spawn'
+            AND json_extract(run.payload_json, '$.workspacePreparation.type') = 'worktree'
+          ORDER BY placement.sequence DESC LIMIT 1
+        `.pipe(
+          Effect.map(([row]) =>
+            row?.path != null && row.branch != null ? { path: row.path, branch: row.branch } : null,
+          ),
+          Effect.mapError(controlReadError(childThreadId)),
+        ),
+      );
     const hasPendingDelegatedCompletion: ProjectionStoreV2Shape["hasPendingDelegatedCompletion"] =
       Effect.fn("ProjectionStore.hasPendingDelegatedCompletion")((childThreadId) =>
         sql`SELECT 1 FROM orchestration_v2_projection_subagents AS task
@@ -11911,6 +11947,34 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         Effect.mapError(shellSnapshotReadError),
       );
 
+    const listIsolatedSubagentWorktreePaths = Effect.fn(
+      "ProjectionStore.listIsolatedSubagentWorktreePaths",
+    )(function* () {
+      // The spawn run records isolation even if the parent has since moved to a different checkout.
+      const rows = yield* sql<{
+        readonly worktree_path: string;
+        readonly parent_worktree_path: string | null;
+      }>`
+        SELECT json_extract(child.payload_json, '$.worktreePath') AS worktree_path,
+          json_extract(parent.payload_json, '$.worktreePath') AS parent_worktree_path
+        FROM orchestration_v2_projection_context_transfers spawn
+        JOIN orchestration_v2_projection_threads child ON child.thread_id = spawn.target_thread_id
+        JOIN orchestration_v2_projection_runs run ON run.run_id = spawn.target_run_id
+        LEFT JOIN orchestration_v2_projection_threads parent ON parent.thread_id = spawn.source_thread_id
+        WHERE spawn.type = 'subagent_spawn'
+          AND child.deleted_at IS NULL
+          AND json_extract(child.payload_json, '$.worktreePath') IS NOT NULL
+          AND json_extract(run.payload_json, '$.workspacePreparation.type') = 'worktree'
+      `;
+      return rows.flatMap(({ worktree_path, parent_worktree_path }) =>
+        parent_worktree_path !== null &&
+        normalizeProjectPathForComparison(worktree_path) ===
+          normalizeProjectPathForComparison(parent_worktree_path)
+          ? []
+          : [worktree_path],
+      );
+    }, Effect.mapError(shellSnapshotReadError));
+
     const countThreads = Effect.fn("ProjectionStore.countThreads")(function* () {
       const rows = yield* sql<{ readonly count: number }>`
         SELECT COUNT(*) AS count FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL
@@ -12252,6 +12316,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getShellSnapshot: readOnReader(getShellSnapshot),
       getPullRequestSnapshot: readOnReader(getPullRequestSnapshot),
       listActiveSubagentThreadIds: readOnReader(listActiveSubagentThreadIds),
+      listIsolatedSubagentWorktreePaths: readOnReader(listIsolatedSubagentWorktreePaths),
       countThreads: readOnReader(countThreads),
       listActiveShellIndex: readOnReader(listActiveShellIndex),
       listActiveThreads: readOnReader(listActiveThreads),
@@ -12299,6 +12364,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       listAppOwnedChildThreadIds: readOnReader(listAppOwnedChildThreadIds),
       findAppOwnedTaskThreadId: readOnReader(findAppOwnedTaskThreadId),
       listLiveNestedThreads: readOnReader(listLiveNestedThreads),
+      getDelegatedWorktreeBinding: readOnReader(getDelegatedWorktreeBinding),
       hasPendingDelegatedCompletion: readOnReader(hasPendingDelegatedCompletion),
       getNextTurnItemOrdinal: readOnReader(getNextTurnItemOrdinal),
       getTurnItem: readOnReader(getTurnItem),

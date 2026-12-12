@@ -1182,6 +1182,11 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "task-cleanup":
+      label = done
+        ? resolve(msg("Cleaned up delegated task worktree"))
+        : resolve(msg("Tried to clean up delegated task worktree"));
+      break;
     case "task-status": {
       const count = selected.length;
       label = done

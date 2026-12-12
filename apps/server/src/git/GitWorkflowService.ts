@@ -1,3 +1,4 @@
+import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -14,6 +15,7 @@ import {
   type VcsCreateWorktreeResult,
   type VcsListRefsInput,
   type VcsListRefsResult,
+  type VcsRef,
   type GitManagerServiceError,
   type VcsError,
   type GitPreparePullRequestThreadInput,
@@ -31,9 +33,12 @@ import {
 } from "@t3tools/contracts";
 
 import { trimAsciiWhitespace } from "@t3tools/contracts";
+import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import * as GitManager from "./GitManager.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
+import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import { withGitCheckoutLease } from "../workspace/workspaceLease.ts";
 
 export class GitWorkflowService extends Context.Service<
@@ -216,6 +221,13 @@ export const make = Effect.gen(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const gitManager = yield* GitManager.GitManager;
   const fileSystem = yield* FileSystem.FileSystem;
+  const projection = yield* ProjectionStore.ProjectionStoreV2;
+  const taskFolders = yield* TaskFolderStore.TaskFolderStore;
+  const physicalWorktreePaths = yield* Cache.makeWith(
+    (worktreePath: string) =>
+      fileSystem.realPath(worktreePath).pipe(Effect.orElseSucceed(() => worktreePath)),
+    { capacity: 2_048, timeToLive: () => "5 seconds" },
+  );
 
   // Nested projects and path aliases must share the checkout's branch-mutation lease.
   const withCheckoutLease = <A, E, R>(rootPath: string, effect: Effect.Effect<A, E, R>) =>
@@ -507,12 +519,80 @@ export const make = Effect.gen(function* () {
         );
       },
     ),
-    listRefs: Effect.fn("GitWorkflowService.listRefs")(function (input) {
-      return detectGitRepositoryForCommand("GitWorkflowService.listRefs", input.cwd).pipe(
-        Effect.flatMap((isGitRepository) =>
-          isGitRepository ? git.listRefs(input) : Effect.succeed(nonRepositoryListRefs()),
+    listRefs: Effect.fn("GitWorkflowService.listRefs")(function* (input) {
+      const isGitRepository = yield* detectGitRepositoryForCommand(
+        "GitWorkflowService.listRefs",
+        input.cwd,
+      );
+      if (!isGitRepository) {
+        return input.groupSubagentWorktrees
+          ? { ...nonRepositoryListRefs(), subagentWorktreeCount: 0 }
+          : nonRepositoryListRefs();
+      }
+      if (!input.groupSubagentWorktrees) return yield* git.listRefs(input);
+
+      const result = yield* git.listMatchingRefs(input);
+      const listedWorktreePaths = new Set<string>();
+      for (const ref of result.refs) {
+        if (!ref.isRemote && ref.worktreePath !== null) {
+          listedWorktreePaths.add(normalizeProjectPathForComparison(ref.worktreePath));
+        }
+      }
+      if (listedWorktreePaths.size === 0) {
+        return {
+          ...result,
+          ...GitVcsDriver.paginateRefs(result.refs, input),
+          subagentWorktreeCount: 0,
+        };
+      }
+
+      const worktreePaths = yield* projection.listIsolatedSubagentWorktreePaths().pipe(
+        Effect.flatMap(taskFolders.expandWorktreePaths),
+        Effect.mapError(
+          (cause) =>
+            new GitCommandError({
+              operation: "GitWorkflowService.listRefs",
+              command: "list refs",
+              cwd: input.cwd,
+              detail: "Could not read subagent worktree ownership.",
+              cause,
+            }),
         ),
       );
+      const ownershipPaths = new Set([...worktreePaths].map(normalizeProjectPathForComparison));
+      // Git reports physical paths even when the workspace was bound through a symlink or junction.
+      if ([...listedWorktreePaths].some((path) => !ownershipPaths.has(path))) {
+        const physicalPaths = yield* Effect.forEach(
+          [...worktreePaths].filter(
+            (path) => !listedWorktreePaths.has(normalizeProjectPathForComparison(path)),
+          ),
+          (path) =>
+            input.refresh
+              ? Cache.refresh(physicalWorktreePaths, path)
+              : Cache.get(physicalWorktreePaths, path),
+          { concurrency: 8 },
+        );
+        for (const path of physicalPaths)
+          ownershipPaths.add(normalizeProjectPathForComparison(path));
+      }
+      const normal: VcsRef[] = [];
+      const subagents: VcsRef[] = [];
+      for (const ref of result.refs) {
+        if (
+          !ref.isRemote &&
+          ref.worktreePath !== null &&
+          ownershipPaths.has(normalizeProjectPathForComparison(ref.worktreePath))
+        ) {
+          subagents.push({ ...ref, subagentWorktree: true });
+        } else {
+          normal.push(ref);
+        }
+      }
+      return {
+        ...result,
+        ...GitVcsDriver.paginateRefs([...normal, ...subagents], input),
+        subagentWorktreeCount: subagents.length,
+      };
     }),
     createWorktree: Effect.fn("GitWorkflowService.createWorktree")(function (input, options) {
       return ensureGitCommand("GitWorkflowService.createWorktree", input.cwd).pipe(

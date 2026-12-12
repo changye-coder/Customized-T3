@@ -37,6 +37,7 @@ import {
   cancelQueuedRun,
   createThread,
   deleteThread,
+  deleteThreadWithWorktrees,
   editQueuedRun,
   interruptThreadTurn,
   forkSideChat,
@@ -280,6 +281,13 @@ export function createThreadEnvironmentAtoms<R, E>(
     delete: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:delete",
       execute: deleteThread,
+      scheduler,
+      concurrency,
+    }),
+    deleteWithWorktrees: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commands:thread:delete-with-worktrees",
+      tag: ORCHESTRATION_V2_WS_METHODS.deleteThreadWithWorktrees,
+      execute: deleteThreadWithWorktrees,
       scheduler,
       concurrency,
     }),
