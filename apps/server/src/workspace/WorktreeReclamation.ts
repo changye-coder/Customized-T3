@@ -7,6 +7,7 @@
 } from "@t3tools/contracts";
 import { resolveProjectSettings, resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import { isTemporaryWorktreeBranch } from "@t3tools/shared/git";
+import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -177,8 +178,13 @@ export const make = Effect.gen(function* () {
     prefix: string,
   ) {
     const target = yield* canonical(checkout.worktreePath);
+    const realParent = yield* canonical(path.dirname(checkout.worktreePath));
     const repository = yield* canonical(checkout.repositoryPath);
-    if (contains(target, repository) || !samePath(target, checkout.worktreePath)) return null;
+    if (
+      contains(target, repository) ||
+      !samePath(target, path.join(realParent, path.basename(checkout.worktreePath)))
+    )
+      return null;
     const [primary, ...linked] = yield* registrations(repository);
     if (primary === undefined || samePath(yield* canonical(primary.path), target)) return null;
     for (const worktree of linked) {
@@ -326,6 +332,7 @@ export const make = Effect.gen(function* () {
     readonly expected: WorktreeReclamationCandidate;
     readonly allowed: ReadonlySet<ThreadId>;
     readonly deleteBranch: boolean;
+    readonly forget?: boolean;
     readonly live: Effect.Effect<boolean>;
     readonly refresh: Set<string>;
   }): Effect.fn.Return<WorktreeReclamationOutcome> {
@@ -344,11 +351,27 @@ export const make = Effect.gen(function* () {
       const workspace = yield* binding(input.thread);
       if (workspace === null || !samePath(workspace.target, expected.path))
         return result("skipped", "workspace_changed");
-      const keys = new Set([
+      const rawKeys = [
         workspace.target,
         workspace.root,
-        ...expected.checkouts.map((entry) => entry.path),
-      ]);
+        ...(input.thread.worktreePath !== null ? [path.resolve(input.thread.worktreePath)] : []),
+        ...(workspace.folder === null
+          ? []
+          : [
+              path.resolve(workspace.folder.root),
+              path.resolve(workspace.folder.projectPath),
+              ...workspace.folder.repositories.map((repo) => path.resolve(repo.worktreePath)),
+              ...(yield* Effect.forEach(workspace.folder.repositories, (repo) =>
+                canonical(repo.worktreePath),
+              )),
+            ]),
+      ];
+      // Deduplicate on the lease's normalized key so non-reentrant semaphores are never double-acquired.
+      const leaseKeys = new Map<string, string>();
+      for (const candidateKey of rawKeys) {
+        const normalized = normalizeProjectPathForComparison(candidateKey);
+        if (!leaseKeys.has(normalized)) leaseKeys.set(normalized, candidateKey);
+      }
       const remove = Effect.gen(function* () {
         const current = yield* candidate(input.thread, input.allowed);
         if (current === null || !samePath(current.path, expected.path))
@@ -372,11 +395,14 @@ export const make = Effect.gen(function* () {
 
         const terminals = yield* terminal.listMetadata;
         for (const session of terminals) {
-          if (session.pid === null) continue;
+          if (session.pid === null && session.status !== "starting") continue;
+          const sessionCwd = yield* canonical(session.cwd);
+          const sessionWorktree =
+            session.worktreePath !== null ? yield* canonical(session.worktreePath) : sessionCwd;
           if (
             input.allowed.has(session.threadId as ThreadId) ||
-            contains(workspace.root, yield* canonical(session.cwd)) ||
-            checkouts.some((entry) => contains(entry.path, session.worktreePath ?? session.cwd))
+            contains(workspace.root, sessionCwd) ||
+            checkouts.some((entry) => contains(entry.path, sessionWorktree))
           )
             return result("retained", "live_workspace");
         }
@@ -394,15 +420,17 @@ export const make = Effect.gen(function* () {
           yield* folders.remove({
             root: workspace.folder.root,
             force: false,
-            forget: false,
+            forget: input.forget ?? false,
             projectCommands: "request-not-permitted",
-            inspect: (entry) =>
-              Effect.succeed({
-                keep: checkouts.some((known) => samePath(known.path, entry.worktreePath))
+            inspect: Effect.fn("WorktreeReclamation.inspectFolderEntry")(function* (entry) {
+              const entryPath = yield* canonical(entry.worktreePath);
+              return {
+                keep: checkouts.some((known) => samePath(known.path, entryPath))
                   ? null
                   : "Checkout changed.",
                 force: false,
-              }),
+              };
+            }),
           });
         } else if (checkouts[0] !== undefined) {
           yield* workflow.removeWorktree({
@@ -432,9 +460,9 @@ export const make = Effect.gen(function* () {
           ? result("retained", "worktree_retained", branches)
           : result("removed", undefined, branches);
       });
-      return yield* [...keys]
+      return yield* [...leaseKeys.keys()]
         .sort()
-        .reduceRight((effect, key) => withWorkspaceLease(key, effect), remove);
+        .reduceRight((effect, key) => withWorkspaceLease(leaseKeys.get(key)!, effect), remove);
     });
     return yield* mutation.pipe(
       Effect.provideService(Git.RepositoryHooks, { _tag: "none" }),

@@ -10,6 +10,7 @@
   type WorktreeReclamationCandidate,
   type WorktreeReclamationOutcome,
 } from "@t3tools/contracts";
+import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -165,8 +166,9 @@ const make = Effect.gen(function* () {
           : CommandId.make(`${input.commandId}:cascade:${threadId}`),
       );
     for (const expected of input.worktrees) {
-      if (visited.has(expected.path)) continue;
-      visited.add(expected.path);
+      const visitKey = normalizeProjectPathForComparison(expected.path);
+      if (visited.has(visitKey)) continue;
+      visited.add(visitKey);
       const outcome = yield* Effect.gen(function* () {
         const owners: OrchestrationV2AppThread[] = [];
         for (const thread of deleted) {
@@ -197,6 +199,7 @@ const make = Effect.gen(function* () {
           expected,
           allowed,
           deleteBranch: true,
+          forget: true,
           live: Effect.succeed(false),
           refresh,
         });
@@ -222,7 +225,9 @@ const make = Effect.gen(function* () {
     input: Parameters<ThreadWorktreeCleanup["Service"]["cleanTask"]>[0],
   ) {
     const refresh = new Set<string>();
-    const outcome = yield* locks.withLock(
+    // Release ThreadCommandExecutor locks before acquiring withWorkspaceLease in reclaim() to
+    // avoid AB-BA deadlocks with CheckpointRollbackService and keep parent commands responsive.
+    const prepared = yield* locks.withLock(
       input.parentThreadId,
       Effect.gen(function* () {
         const parent = yield* projections
@@ -282,27 +287,30 @@ const make = Effect.gen(function* () {
             const expected = yield* reclamation
               .candidate(child, allowed)
               .pipe(Effect.mapError(inspectFailure));
-            if (expected === null)
-              return {
-                path: child.worktreePath,
-                status: "skipped",
-                reason: "workspace_in_use_or_changed",
-                branches: [],
-              } as const;
-            return yield* reclamation.reclaim({
-              thread: child,
-              expected,
-              allowed,
-              deleteBranch: input.deleteBranch !== false,
-              live: orchestrator
-                .delegatedWorkspaceBusy(childId)
-                .pipe(Effect.orElseSucceed(() => true)),
-              refresh,
-            });
+            return { child, childId, allowed, expected } as const;
           }),
         );
       }),
     );
+    const outcome =
+      prepared.expected === null
+        ? ({
+            path: prepared.child.worktreePath!,
+            status: "skipped",
+            reason: "workspace_in_use_or_changed",
+            branches: [],
+          } as const)
+        : yield* reclamation.reclaim({
+            thread: prepared.child,
+            expected: prepared.expected,
+            allowed: prepared.allowed,
+            deleteBranch: input.deleteBranch !== false,
+            forget: false,
+            live: orchestrator
+              .delegatedWorkspaceBusy(prepared.childId)
+              .pipe(Effect.orElseSucceed(() => true)),
+            refresh,
+          });
     yield* reclamation.refresh(refresh);
     return outcome;
   });

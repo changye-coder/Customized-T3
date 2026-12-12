@@ -2959,7 +2959,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
         if (confirmed._tag === "Failure" || !confirmed.value) return;
       }
-      const optional = automatic.length === 0 ? [...previews.values()].flat() : [];
+      const optional = [...previews.values()].flatMap((items) =>
+        items.filter((item) => !item.automatic),
+      );
       const includeOptional =
         optional.length > 0
           ? await settlePromise(() =>

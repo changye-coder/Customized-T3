@@ -316,6 +316,7 @@ function useConfirmThreadDeletion(executeAction: ReturnType<typeof useThreadActi
         : null;
     const candidates = preview?._tag === "Success" ? preview.value.worktrees : [];
     const automatic = candidates.filter((candidate) => candidate.automatic);
+    const optional = candidates.filter((candidate) => !candidate.automatic);
     const remove = (worktrees: ReadonlyArray<WorktreeReclamationCandidate>) => {
       void executeAction("delete", thread, undefined, undefined, undefined, worktrees);
     };
@@ -333,18 +334,18 @@ function useConfirmThreadDeletion(executeAction: ReturnType<typeof useThreadActi
       confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
       destructive: true,
       onConfirm: () => {
-        if (automatic.length > 0 || candidates.length === 0) {
+        if (optional.length === 0) {
           remove(automatic);
           return;
         }
         Dialog.confirm({
           title: m(msg("Also remove these worktrees and eligible temporary branches?")),
-          message: worktreeDeletionList(candidates),
+          message: worktreeDeletionList(optional),
           confirmText: m(msg("Delete with worktrees")),
           cancelText: m(msg("Delete threads only")),
           destructive: true,
-          onConfirm: () => remove(candidates),
-          onCancel: () => remove([]),
+          onConfirm: () => remove([...automatic, ...optional]),
+          onCancel: () => remove(automatic),
         });
       },
     });
