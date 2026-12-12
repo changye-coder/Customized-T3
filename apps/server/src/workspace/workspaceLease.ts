@@ -1,3 +1,4 @@
+import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
@@ -14,8 +15,9 @@ const makeKeyedLease = () => {
     effect: Effect.Effect<A, E, R>,
   ): Effect.Effect<A, E, R> =>
     Effect.suspend(() => {
-      const lease = leases.get(cwd) ?? { semaphore: Semaphore.makeUnsafe(EXCLUSIVE), users: 0 };
-      leases.set(cwd, lease);
+      const key = normalizeProjectPathForComparison(cwd);
+      const lease = leases.get(key) ?? { semaphore: Semaphore.makeUnsafe(EXCLUSIVE), users: 0 };
+      leases.set(key, lease);
       lease.users++;
       return lease.semaphore
         .withPermits(permits)(effect)
@@ -23,7 +25,7 @@ const makeKeyedLease = () => {
           Effect.ensuring(
             Effect.sync(() => {
               lease.users--;
-              if (lease.users === 0) leases.delete(cwd);
+              if (lease.users === 0) leases.delete(key);
             }),
           ),
         );

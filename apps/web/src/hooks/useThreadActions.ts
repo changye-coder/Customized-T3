@@ -704,6 +704,7 @@ export function useThreadActions() {
       expireThreadUndos(ref, [...LIST_PLACEMENT_UNDO_KINDS, "archive"]);
       releaseComposerDraftUploads(ref);
       clearComposerDraftForThread(ref);
+      removeThreadDetailsExpanded(ref);
       clearTerminalUiState(ref);
       clearDeletedThreadPanelState(ref);
     }
@@ -1095,18 +1096,21 @@ export function useThreadActions() {
       if (!confirmationResult.value) return AsyncResult.success(undefined);
     }
 
-    if (preview.length > 0 && automatic.length === 0 && localApi) {
+    const optional = preview.filter((candidate) => !candidate.automatic);
+    if (optional.length > 0 && localApi) {
       const worktrees = await settlePromise(() =>
         localApi.dialogs.confirm(
           [
             m(msg("Also remove these worktrees and eligible temporary branches?")),
-            worktreeDeletionList(preview),
+            worktreeDeletionList(optional),
           ].join("\n"),
           { variant: "destructive" },
         ),
       );
       if (worktrees._tag === "Failure") return worktrees;
-      return deleteThread(target, { worktrees: worktrees.value ? preview : [] });
+      return deleteThread(target, {
+        worktrees: worktrees.value ? [...automatic, ...optional] : automatic,
+      });
     }
     return deleteThread(target, { worktrees: localApi ? automatic : [] });
   };
