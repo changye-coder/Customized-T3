@@ -151,7 +151,7 @@ it.effect.each([
           expect(navigate).toBeDefined();
           navigate!({ preventDefault: () => {} }, "https://startup-recovery.invalid/releases");
           expect(yield* Deferred.await(openedRelease)).toBe(
-            "https://github.com/changye-coder/Customized-T3/releases",
+            "https://github.com/changye-coder/J3-Code/releases",
           );
         }
         if (closeMain) yield* Ref.set(mainRef, Option.none());

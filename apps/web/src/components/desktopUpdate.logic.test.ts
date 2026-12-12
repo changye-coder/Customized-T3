@@ -110,13 +110,19 @@ describe("desktop update UI helpers", () => {
     "falls back to the J3 Code releases for an invalid configured repository: %s",
     (repository) => {
       expect(getDesktopUpdateReleaseHistoryUrl(repository)).toBe(
-        "https://github.com/changye-coder/Customized-T3/releases",
+        "https://github.com/changye-coder/J3-Code/releases",
       );
       expect(getDesktopUpdateReleaseUrl("1.2.3", repository)).toBe(
-        "https://github.com/changye-coder/Customized-T3/releases/tag/v1.2.3",
+        "https://github.com/changye-coder/J3-Code/releases",
       );
     },
   );
+
+  it("preserves v-prefixed release tag URLs for explicitly configured repositories", () => {
+    expect(getDesktopUpdateReleaseUrl("1.2.3", "pingdotgg/t3code")).toBe(
+      "https://github.com/pingdotgg/t3code/releases/tag/v1.2.3",
+    );
+  });
 });
 
 describe("canCheckForUpdate", () => {
